@@ -14,7 +14,7 @@
 #   -5, --crowpanel-50     Elecrow CrowPanel Advance 5.0
 #   -l, --tlora-pager      LilyGo T-LoRa Pager
 #   -P, --tdeck-pro        LilyGo T-Deck Pro
-#   -T, --tanmatsu         Nicolai Electronics Tanmatsu
+#   -T, --tanmatsu         Nicolai Electronics Tanmatsu (tries each USB port: P4 and C6 both enumerate)
 #   -p, --port PORT        upload/monitor port (default: PlatformIO auto-detect)
 #   -e, --erase            erase flash before uploading (wipes config; M9: one esptool session)
 #   -c, --fullclean        full clean before building
@@ -146,6 +146,46 @@ print_hashes() {
 	return 0
 }
 
+# The Tanmatsu enumerates two USB serial ports: the ESP32-P4 and its ESP32-C6
+# radio coprocessor, and PlatformIO's auto-detect can pick the C6. That's
+# harmless, since esptool stops on the chip mismatch before writing anything,
+# so try each port in turn and keep the first that works (camillia-mt).
+needs_port_fallback() { [[ "$ENV_NAME" == tanmatsu && -z "$PORT" ]]; }
+
+serial_port_candidates() {
+	local p
+	for p in /dev/cu.usbmodem* /dev/ttyACM*; do
+		[[ -e "$p" ]] && echo "$p"
+	done
+	return 0
+}
+
+# pio run -t TARGET against the device; sets PORT to the one that worked.
+pio_device_target() {
+	local target="$1"
+	if ! needs_port_fallback; then
+		pio run -e "$ENV_NAME" -t "$target" ${PORT_ARGS[@]+"${PORT_ARGS[@]}"}
+		return
+	fi
+	local ports=() p
+	while IFS= read -r p; do ports+=("$p"); done < <(serial_port_candidates)
+	if (( ${#ports[@]} == 0 )); then
+		echo "No USB serial ports found for $ENV_NAME. Is the device connected?" >&2
+		return 1
+	fi
+	for p in "${ports[@]}"; do
+		echo "==> $target on $p"
+		if pio run -e "$ENV_NAME" -t "$target" --upload-port "$p"; then
+			PORT="$p"
+			PORT_ARGS=(--upload-port "$p")
+			return 0
+		fi
+		echo "$target failed on $p"
+	done
+	echo "$target failed on every port: ${ports[*]}" >&2
+	return 1
+}
+
 start=$(date +%s)
 $FULLCLEAN && pio run -e "$ENV_NAME" -t fullclean
 if $JUST_BUILD; then
@@ -158,9 +198,11 @@ UPLOAD_TARGET=upload
 if $ERASE; then
 	# The M9's UART bridge resets between esptool runs; erase and write in one session.
 	if [[ "$ENV_NAME" == m9 ]]; then UPLOAD_TARGET=upload_erase
-	else pio run -e "$ENV_NAME" -t erase ${PORT_ARGS[@]+"${PORT_ARGS[@]}"}; fi
+	else pio_device_target erase; fi
 fi
-pio run -e "$ENV_NAME" -t "$UPLOAD_TARGET" ${PORT_ARGS[@]+"${PORT_ARGS[@]}"}
+# Build once up front so a compile error fails once, not once per port.
+needs_port_fallback && pio run -e "$ENV_NAME"
+pio_device_target "$UPLOAD_TARGET"
 echo "Built and uploaded in $(format_duration $(( $(date +%s) - start )))"
 print_hashes
 
