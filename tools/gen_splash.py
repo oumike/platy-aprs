@@ -192,9 +192,9 @@ if __name__ == "__main__":
     args = ap.parse_args()
     img = draw()
     write_c(img, os.path.join(ROOT, "src", "ui", "splash_img.c"))
-    # Double size for the 800x480 CrowPanel 5.0, compiled only into that build.
+    # Double size for the 800x480 panels (PLATY_BIG_PANEL in lv_conf.h).
     write_c(draw(2), os.path.join(ROOT, "src", "ui", "splash_img_large.c"),
-            "splash_img_large", "DEVICE_CROWPANEL_50")
+            "splash_img_large", "PLATY_BIG_PANEL")
     mono = draw_mono()
     write_c_mono(mono, os.path.join(ROOT, "src", "ui", "splash_img_mono.c"))
     # The e-paper screensaver's smaller copy.

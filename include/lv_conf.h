@@ -26,7 +26,11 @@
 #define LV_FONT_MONTSERRAT_20 1
 #define LV_FONT_MONTSERRAT_22 1
 #define LV_FONT_MONTSERRAT_24 1
-#ifdef DEVICE_CROWPANEL_50   // big panel: +4 px fonts and a tall status bar
+// 800x480 landscape panels (CrowPanel 5.0, Tanmatsu) share one large layout.
+#if defined(DEVICE_CROWPANEL_50) || defined(DEVICE_TANMATSU)
+#define PLATY_BIG_PANEL 1
+#endif
+#ifdef PLATY_BIG_PANEL   // big panel: +4 px fonts and a tall status bar
 #define LV_FONT_MONTSERRAT_26 1
 #define LV_FONT_MONTSERRAT_28 1
 #endif

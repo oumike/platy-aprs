@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include "hal/board_pins.h"
 
 enum class BeaconMode : uint8_t { Off = 0, Gps = 1, Fixed = 2 };
 enum class Units : uint8_t { Imperial = 0, Metric = 1 };
@@ -80,7 +81,7 @@ struct AppConfig {
     bool digiEnabled = false;
 
     // RF link: the BLE KISS TNC or the built-in LoRa radio (one at a time), or neither
-    RfLink rfLink = RfLink::Ble;
+    RfLink rfLink = HAS_BLE ? RfLink::Ble : RfLink::Lora;   // no Bluetooth: the radio
     float loraFreqMhz = 433.775f;   // LoRa APRS (OE5BPA): 433.775 MHz SF12 BW125 CR4/5
     uint8_t loraSf = 12;
     float loraBwKhz = 125.0f;

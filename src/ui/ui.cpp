@@ -40,12 +40,12 @@ const lv_font_t *uiFont(int px) {
                                               &lv_font_montserrat_14, &lv_font_montserrat_16,
                                               &lv_font_montserrat_18, &lv_font_montserrat_20,
                                               &lv_font_montserrat_22, &lv_font_montserrat_24
-#ifdef DEVICE_CROWPANEL_50
+#ifdef PLATY_BIG_PANEL
                                               , &lv_font_montserrat_26, &lv_font_montserrat_28
 #endif
     };
-#ifdef DEVICE_CROWPANEL_50
-    px += 4;   // 800x480 at 5": everything one step bigger
+#ifdef PLATY_BIG_PANEL
+    px += 4;   // 800x480 at 4-5": everything one step bigger
 #endif
     constexpr int kLast = sizeof(kFonts) / sizeof(kFonts[0]) - 1;
     int i = (px - 10) / 2 + ((int)g_config.textSize - (int)TextSize::Medium);
@@ -55,7 +55,7 @@ const lv_font_t *uiFont(int px) {
 namespace {
 
 // Status-bar scale in half steps (2 = 1x): drawn icons, padding, back button.
-#ifdef DEVICE_CROWPANEL_50
+#ifdef PLATY_BIG_PANEL
 constexpr int kSbHalves = 4;
 constexpr int kStatusH = 66;
 #define SB_FONT lv_font_montserrat_28
@@ -716,8 +716,9 @@ void updateStatusBar() {
     }
     s_sbIsLastTx = is.txLines;
 
-    if (g_config.rfLink == RfLink::Lora) {
-        const LoraState ls = g_lora.status().state;
+    if (g_config.rfLink == RfLink::Lora || !HAS_BLE) {
+        // No Bluetooth: the radio's indicator, grey while the link is off.
+        const LoraState ls = g_config.rfLink == RfLink::Lora ? g_lora.status().state : LoraState::Off;
         lv_label_set_text(s_sbBt, ls == LoraState::Tx ? "LoRa " LV_SYMBOL_UPLOAD : "LoRa");
         lv_obj_set_style_text_color(s_sbBt, ls == LoraState::Failed ? kRed : ls == LoraState::Off ? kSbOff : kGreen, 0);
     } else {
@@ -2420,6 +2421,7 @@ String connState(int k) {
 void refreshConnections() {
     if (!s_conn.bg) return;
     for (int k = 0; k < kConnCount; k++) {
+        if (!s_conn.sw[k]) continue;   // not on this board
         lv_obj_set_state(s_conn.sw[k], LV_STATE_CHECKED, connOn(k));
         lv_label_set_text(s_conn.state[k], connState(k).c_str());
     }
@@ -2471,6 +2473,7 @@ void openConnections() {
     s_conn.grp = lv_group_create();
     static const char *const kNames[kConnCount] = {"APRS-IS", "TNC " LV_SYMBOL_BLUETOOTH, "LoRa"};
     for (int k = 0; k < kConnCount; k++) {
+        if (!HAS_BLE && k == kConnTnc) continue;
         // [switch] [Name ........ state >]: the switch turns it on/off, the button opens its settings.
         lv_obj_t *row = lv_obj_create(box);
         lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
@@ -2506,7 +2509,9 @@ void openConnections() {
         }, LV_EVENT_CLICKED, (void *)(intptr_t)k);
         lv_group_add_obj(s_conn.grp, b);
     }
+#if HAS_BLE
     makeNote(box, "TNC and LoRa are one radio link: turning one on turns the other off.");
+#endif
     lv_obj_t *close = lv_button_create(box);
     lv_obj_set_width(close, lv_pct(100));
     lv_label_set_text(lv_label_create(close), "Close");
@@ -2601,7 +2606,7 @@ void openRestorePrompt(const std::vector<SdBackupInfo> &files) {
 
 extern "C" const lv_image_dsc_t splash_img, splash_img_mono, splash_img_mono_small;   // tools/gen_splash.py
 // E-paper gets line art drawn for 1 bit rather than the colour image cut down.
-#ifdef DEVICE_CROWPANEL_50
+#ifdef PLATY_BIG_PANEL
 extern "C" const lv_image_dsc_t splash_img_large;
 const lv_image_dsc_t *const kSplashImg = &splash_img_large;   // 480x264
 constexpr int kSp = 2;   // splash layout scale
@@ -2684,7 +2689,7 @@ uint32_t s_splashAtMs = 0;
 
 // ── Screensaver: the platy drifting over black, bouncing off the edges ───────
 
-#ifdef DEVICE_CROWPANEL_50
+#ifdef PLATY_BIG_PANEL
 constexpr int kSaverW = 360, kSaverH = 198;  // the large splash image at 3/4
 #else
 constexpr int kSaverW = 120, kSaverH = 66;   // splash image at half size

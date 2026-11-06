@@ -1,4 +1,6 @@
 #include "ble_kiss.h"
+#include "hal/board_pins.h"
+#if HAS_BLE
 #include <NimBLEDevice.h>
 #include "config/config.h"
 #include "kiss/kiss.h"
@@ -379,3 +381,22 @@ BleStatus BleKissTransport::status() {
     withLock([&] { s = s_status; });
     return s;
 }
+#else
+// No Bluetooth on this board: the TNC link is never up and the radio is the
+// only RF link (config.cpp keeps rfLink off Ble).
+BleKissTransport g_ble;
+
+const char *bleStateName(BleState) { return "unavailable"; }
+void BleKissTransport::begin() {}
+bool BleKissTransport::connected() const { return false; }
+bool BleKissTransport::sendAx25(const uint8_t *, size_t) { return false; }
+bool BleKissTransport::receive(RxFrame &) { return false; }
+void BleKissTransport::startScan(uint32_t) {}
+std::vector<BleScanResult> BleKissTransport::scanResults() { return {}; }
+void BleKissTransport::reconfigure() {}
+void BleKissTransport::connectNow() {}
+void BleKissTransport::disconnect() {}
+std::vector<BleBond> BleKissTransport::bonds() { return {}; }
+void BleKissTransport::forgetBond(const String &, uint8_t) {}
+BleStatus BleKissTransport::status() { return BleStatus{BleState::Off, false, "", "", "", 0, 0, 0, 0}; }
+#endif  // HAS_BLE

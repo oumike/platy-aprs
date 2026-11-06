@@ -15,6 +15,9 @@
 #include "config/config.h"
 #include "hal/board_pins.h"
 #include "services/data_store.h"
+#if LORA_CHIP_TANMATSU
+#include "hal/tanmatsu_lora.h"
+#endif
 
 LoraAprsTransport g_lora;
 
@@ -34,6 +37,8 @@ public:
                                    crcTypeLoRa, (uint8_t)invertIQEnabled);
     }
 };
+#elif LORA_CHIP_TANMATSU
+using Radio = TanmatsuLora;   // the SX1262 behind the ESP32-C6
 #else
 using Radio = SX1262;
 #endif
@@ -80,6 +85,8 @@ int armRx() {
 #if LORA_CHIP_LR1110
     s_radio->restoreRxMaxPayload();
     const int st = s_radio->startReceive();
+#elif LORA_CHIP_TANMATSU
+    const int st = s_radio->startReceive();
 #else
     // Latch preamble detection too (DIO1 still fires only on RX done) so
     // startTx() can see a packet arriving.
@@ -106,11 +113,15 @@ void stopRadio() {
 bool startRadio() {
     const AppConfig &c = g_config;
     if (!s_radio) {
+#if LORA_CHIP_TANMATSU
+        s_radio = new Radio();
+#else
         SPI.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI);
         // Casts: on the CrowPanel CS is GPIO0, and a literal 0 also matches the
         // RadioLibHal* overload.
         s_radio = new Radio(new Module((uint32_t)PIN_LORA_CS, (uint32_t)PIN_LORA_DIO1,
                                        (uint32_t)PIN_LORA_RST, (uint32_t)PIN_LORA_BUSY));
+#endif
     }
     s_radio->reset();
     int st = s_radio->begin(c.loraFreqMhz, c.loraBwKhz, c.loraSf, c.loraCr, kSyncWord, c.loraPowerDbm,
@@ -177,6 +188,19 @@ bool rxInProgress() {
 }
 
 void clearIrqs() { s_radio->clearIrqFlags(RADIOLIB_LR11X0_IRQ_ALL); }
+#elif LORA_CHIP_TANMATSU
+bool readPacket(uint8_t *buf, size_t cap, size_t &len) {
+    len = s_radio->getPacketLength(true);
+    if (len == 0 || len > cap) {
+        s_radio->readData(buf, 0);   // drop it
+        return false;
+    }
+    return s_radio->readData(buf, len) == RADIOLIB_ERR_NONE;   // the C6 checked the CRC
+}
+
+// The C6 does not report a packet until it is complete.
+bool rxInProgress() { return false; }
+void clearIrqs() {}
 #else
 bool readPacket(uint8_t *buf, size_t cap, size_t &len) {
     len = s_radio->getPacketLength(true);
@@ -227,6 +251,25 @@ void handleRx() {
     s_status.lastSnr = snr;
     s_status.lastRxS = uptimeS();
     Serial.printf("[lora] rx rssi %.0f snr %.1f: %s\n", rssi, snr, tnc2.c_str());
+}
+
+// TX finished. The Tanmatsu's C6 also raises the IRQ for each received packet,
+// so it says separately when a transmission has ended.
+bool txFinished() {
+#if LORA_CHIP_TANMATSU
+    return s_radio->txDone();
+#else
+    return s_irq;
+#endif
+}
+
+// A received packet waits. The Tanmatsu queues them, so it is a level there.
+bool rxReady() {
+#if LORA_CHIP_TANMATSU
+    return s_irq || s_radio->rxPending();
+#else
+    return s_irq;
+#endif
 }
 
 void startTx() {
@@ -280,9 +323,10 @@ void LoraAprsTransport::loop() {
     if (!s_active || s_status.state == LoraState::Failed) return;
 
     if (s_status.state == LoraState::Tx) {
-        if (s_irq) {
+        if (txFinished()) {
             s_irq = false;
-            s_radio->finishTransmit();
+            const int st = s_radio->finishTransmit();
+            if (st != RADIOLIB_ERR_NONE) Serial.printf("[lora] tx failed %d\n", st);
             s_status.txFrames++;
             Serial.printf("[lora] tx done in %lu ms\n", (unsigned long)(millis() - s_txStartMs));
             armRx();
@@ -293,7 +337,7 @@ void LoraAprsTransport::loop() {
         }
         return;
     }
-    if (s_irq) {
+    if (rxReady()) {
         s_irq = false;
         handleRx();
     }

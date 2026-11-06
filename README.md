@@ -1,6 +1,6 @@
 # platy-aprs
 
-**APRS in your pocket.** Firmware that turns an ESP32-S3 handheld into a complete APRS station: it beacons your
+**APRS in your pocket.** Firmware that turns an ESP32 handheld into a complete APRS station: it beacons your
 position, sends and receives messages, lists and maps the stations around you, and can act as an iGate and
 digipeater. It works over a Bluetooth KISS TNC (your handheld radio) or the board's own LoRa radio, and is
 configured from the device or a built-in web page.
@@ -31,11 +31,13 @@ configured from the device or a built-in web page.
 | Elecrow CrowPanel Advance 5.0 | SX1262 (wireless module) | Touch | `crowpanel-50` |
 | LilyGo T-LoRa Pager | SX1262 | Keyboard, scroll wheel | `tlora-pager` |
 | LilyGo T-Deck Pro (e-paper) | SX1262 | Keyboard, touch | `tdeck-pro` |
+| Nicolai Electronics Tanmatsu | SX1262 (via the ESP32-C6) | Keyboard | `tanmatsu` |
 
 The CrowPanels aside, all have GPS; on the 3.5 it is an optional module on its UART connector, and the 5.0 has
 none. Neither CrowPanel has a battery. The Mesh Deck and CrowPanel 5.0 have no usable SD card, so they keep no map
 tile cache, packet log or SD backups. The T-Deck Plus and Mesh Deck builds are newer and less tested than the
-others, and the CrowPanel, T-LoRa Pager and T-Deck Pro builds have not been tested on hardware yet.
+others, and the CrowPanel, T-LoRa Pager, T-Deck Pro and Tanmatsu builds have not been tested on hardware yet.
+The Tanmatsu (ESP32-P4) has no Bluetooth, so it uses its LoRa radio rather than a TNC, and no GPS.
 
 ## Install
 
@@ -45,7 +47,7 @@ Download `platy-aprs-<board>-<version>.bin` for your board from [Releases](../..
 - In the browser with [esptool-js](https://espressif.github.io/esptool-js/) (Chrome or Edge): connect, add the file at address `0x0`, program.
 - With the `flash.sh` attached to each release: `./flash.sh platy-aprs-<board>-<version>.bin /dev/ttyUSB0`
   (macOS: `/dev/cu.usbmodem*` or `/dev/cu.wchusbserial*`).
-- With esptool: `esptool.py --chip esp32s3 write_flash 0x0 platy-aprs-<board>-<version>.bin`
+- With esptool: `esptool.py write_flash 0x0 platy-aprs-<board>-<version>.bin`
 
 After that, updates come over the air (**Settings → Firmware update**), and your settings are kept. The
 `-ota.bin` images are the same firmware without the bootloader, for flashing at `0x10000` by hand.
@@ -69,7 +71,7 @@ You need [PlatformIO](https://platformio.org/install/cli).
 
 ```sh
 scripts/build-upload-monitor.sh            # pick a board, build, flash, open the serial monitor
-scripts/build-upload-monitor.sh -m -p /dev/cu.wchusbserial10   # a given board and port (-9 M9, -w Wio, -t T-Deck Plus, -m Mesh Deck, -3 CrowPanel 3.5, -5 CrowPanel 5.0, -l Pager, -P T-Deck Pro)
+scripts/build-upload-monitor.sh -m -p /dev/cu.wchusbserial10   # a given board and port (-9 M9, -w Wio, -t T-Deck Plus, -m Mesh Deck, -3 CrowPanel 3.5, -5 CrowPanel 5.0, -l Pager, -P T-Deck Pro, -T Tanmatsu)
 scripts/build-upload-monitor.sh -B         # build every board and print a summary
 pio test -e native                         # unit tests on the host
 ```

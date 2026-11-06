@@ -75,7 +75,7 @@ the time.
 
 **Settings** holds: Wi-Fi (on/off, networks, setup access point) · Quick messages · GPS & beacon (send a beacon,
 turn the GPS on or off) · Connections (APRS-IS, TNC, LoRa; see below) · Screen timeout · At timeout · Brightness (opens a slider: Left/Right or drag it; not on the T-Deck Pro) · Sound and Volume
-(see [Sound](#sound)) · Message light (Mesh Deck) or Keyboard blink (T-Deck Plus, T-LoRa Pager, T-Deck Pro), and Light timeout (see [Message light](#message-light)) · Theme (dark or light, applies at once; not on the T-Deck Pro) · Accent color (the button colour: pick Orange, Red, Pink, Purple, Blue, Cyan, Teal, Green, Yellow or Grey from a pop-up of swatches; button text turns light or dark to suit; the web Device tab also takes any hex colour, with your choice of light or dark text; not on the T-Deck Pro) · Text size (Small, Medium, Large or X-Large from a pop-up; also on the web Device tab) · Orientation (CrowPanels and Wio Tracker L2: pick Landscape, Landscape 180, Portrait or Portrait 180 from a pop-up; also on the web Device tab) · Backup settings to SD card ·
+(see [Sound](#sound)) · Message light (Mesh Deck, Tanmatsu) or Keyboard blink (T-Deck Plus, T-LoRa Pager, T-Deck Pro), and Light timeout (see [Message light](#message-light)) · Theme (dark or light, applies at once; not on the T-Deck Pro) · Accent color (the button colour: pick Orange, Red, Pink, Purple, Blue, Cyan, Teal, Green, Yellow or Grey from a pop-up of swatches; button text turns light or dark to suit; the web Device tab also takes any hex colour, with your choice of light or dark text; not on the T-Deck Pro) · Text size (Small, Medium, Large or X-Large from a pop-up; also on the web Device tab) · Orientation (CrowPanels and Wio Tracker L2: pick Landscape, Landscape 180, Portrait or Portrait 180 from a pop-up; also on the web Device tab) · Backup settings to SD card ·
 Firmware update · About · Reboot. On the T-Deck Pro, Settings uses shorter names.
 
 The status bar along the top shows your callsign, an unread-message marker, the radio link (Bluetooth icon, or
@@ -189,10 +189,26 @@ rotate, and the board has no sound.
 Shift and Sym apply to the next key only, and lapse after 1.5 seconds. Alt works held down, or tapped for the
 next key.
 
+### Nicolai Electronics Tanmatsu
+
+The 800×480 screen has no touch; the full keyboard types and moves around, and there is no on-screen keyboard.
+The board has no Bluetooth, so its radio link is the built-in LoRa radio (the TNC setting is hidden), and no
+GPS (set a fixed position for beacons). **Volume down** is the screen button; the power button is left to the
+board itself.
+
+| Keys | Gives |
+|---|---|
+| Letters, numbers, symbols, Space, Enter, Backspace | As labelled; **Shift** held for capitals and the upper symbols |
+| Arrow keys | Move (they repeat when held) |
+| Tab | Next field |
+| Esc | Back |
+| F1 / F2 / F3 / F4 / F5 | Home / Messages / Map / Monitor / Stations |
+| **Alt** + F | Star / unstar the selected conversation |
+
 ## Connecting a radio
 
 The device talks APRS through one RF link at a time: a **Bluetooth KISS TNC** (an external radio or TNC) or the
-board's **built-in LoRa radio**, or neither. **Settings → Connections** lists APRS-IS, TNC and LoRa,
+board's **built-in LoRa radio**, or neither (the Tanmatsu has no Bluetooth, so only LoRa). **Settings → Connections** lists APRS-IS, TNC and LoRa,
 each with an on/off switch; turning the TNC or LoRa on turns the other off. Pick a connection's name to open its
 settings. The web **Radio** tab has the same choice. The status bar shows which is in use.
 
@@ -312,14 +328,14 @@ server, port, filter and passcode. Everything else is on the web **APRS-IS** tab
 
 Alerts sound for new messages, acks, failed sends and beacons, and once at boot. **Settings → Sound** steps
 through the new-message tone styles **Default**, **Chirpy** and **Bass**, playing each, and **Off**, which
-silences every alert. On the T-Deck Plus, Wio Tracker L2 and T-LoRa Pager (speakers), **Settings → Volume** steps from 0 to
+silences every alert. On the T-Deck Plus, Wio Tracker L2, T-LoRa Pager and Tanmatsu (speakers), **Settings → Volume** steps from 0 to
 100% in tens; 50% is the normal level. The M9's buzzer has no volume control, and the Mesh Deck, CrowPanels and T-Deck Pro have no sound.
 Both are also on the web **Device** tab.
 
 ## Message light
 
-The Mesh Deck's RGB lights (the one on the front and one on each keyboard half) double-blink once a second
-when a message arrives, even with the sound off. **Settings → Message light** steps through **Red**, **Green**,
+The Mesh Deck's RGB lights (the one on the front and one on each keyboard half), and the Tanmatsu's message
+light, double-blink once a second when a message arrives, even with the sound off. **Settings → Message light** steps through **Red**, **Green**,
 **Blue** (the default), **Yellow**, **Cyan**, **Magenta**, **White** and **Off**, blinking each.
 **Settings → Light timeout** sets how long the blinking lasts after the newest message: 5, 10, 15 (the default) or
 30 seconds, 1, 2 or 5 minutes, or **Never** (until the messages are read). Reading the messages stops it
@@ -358,6 +374,7 @@ screen ignores touch, except on the CrowPanels, which have no screen button and 
 | CrowPanel 3.5 / 5.0 | Only at the timeout | Double-tap the screen | Other touches |
 | T-LoRa Pager | Tap BOOT, or hold the wheel click for 2 s | Hold BOOT, or click the wheel | Keyboard, turning the wheel |
 | T-Deck Pro | Tap the side button | Hold the side button, or double-tap the screensaver | Keyboard, other touches |
+| Tanmatsu | Tap volume down | Hold volume down | Keyboard |
 
 On the T-Deck Pro's e-paper the screensaver is a still picture rather than the drifting platy, and "screen off"
 turns off the frontlight and stops redrawing; the panel keeps showing its last image.

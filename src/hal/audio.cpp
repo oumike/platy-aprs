@@ -19,6 +19,9 @@
 #define AMP_POWER(on) wioIoSet(EXP_AUDIO_PA, on)
 #endif
 #endif
+#if HAS_ES8156
+#include "tanmatsu_coproc.h"
+#endif
 
 bool audioPresent() { return HAS_BUZZER || HAS_I2S_AUDIO; }
 bool audioHasVolume() { return HAS_I2S_AUDIO; }
@@ -106,6 +109,16 @@ bool codecBegin() {
 }
 #endif
 
+#if HAS_ES8156
+// Tanmatsu: the DAC is configured once and left unmuted; the coprocessor
+// switches the speaker amp around each sound.
+bool codecBegin() {
+    if (!tanmatsuCodecBegin()) return false;
+    tanmatsuCoprocSetAmplifier(false);
+    return true;
+}
+#endif
+
 bool i2sBegin() {
     i2s_config_t cfg = {};
     cfg.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX);
@@ -127,7 +140,7 @@ bool i2sBegin() {
         return false;
     }
     i2s_pin_config_t pins = {};
-#if HAS_ES8311
+#if HAS_ES8311 || HAS_ES8156
     pins.mck_io_num = PIN_I2S_MCLK;
 #else
     pins.mck_io_num = I2S_PIN_NO_CHANGE;
@@ -154,6 +167,11 @@ bool ensureReady() {
 #if HAS_ES8311
     if (!codecBegin()) {
         Serial.println("[audio] ES8311 init failed");
+        return false;
+    }
+#elif HAS_ES8156
+    if (!codecBegin()) {
+        Serial.println("[audio] ES8156 init failed");
         return false;
     }
 #endif
@@ -206,6 +224,9 @@ void startPlayback() {
     AMP_POWER(true);
     delay(AUDIO_AMP_SETTLE_MS);
     s_codec.setVolume(kCodecVolActive);   // raised while still muted: inaudible
+#elif HAS_ES8156
+    tanmatsuCoprocSetAmplifier(true);
+    delay(AUDIO_AMP_SETTLE_MS);
 #endif
     i2s_zero_dma_buffer(kPort);
     playSilence(6);   // prime the DMA so the first note isn't clipped
@@ -221,6 +242,9 @@ void stopPlayback() {
     i2s_zero_dma_buffer(kPort);
     s_codec.setVolume(kCodecVolIdle);
     AMP_POWER(false);
+#elif HAS_ES8156
+    i2s_zero_dma_buffer(kPort);
+    tanmatsuCoprocSetAmplifier(false);
 #else
     i2s_zero_dma_buffer(kPort);
 #endif

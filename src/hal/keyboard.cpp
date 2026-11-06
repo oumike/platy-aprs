@@ -15,6 +15,8 @@
 #include "tlora_pager_io.h"
 #elif defined(DEVICE_TDECK_PRO)
 #include "tdeck_pro_io.h"
+#elif defined(DEVICE_TANMATSU)
+#include "tanmatsu_coproc.h"
 #endif
 
 namespace {
@@ -356,8 +358,71 @@ constexpr uint32_t kClickSleepHoldMs = 2000;
 uint32_t s_nextKbPollMs = 0;
 #endif
 
+#if defined(DEVICE_TANMATSU)
+// The coprocessor reports the whole matrix as a 72-bit snapshot (bit = byte*8
+// + bit, LSB first; layout from badge-bsp / monster-cyberspace). Presses are
+// edges against the previous snapshot; arrows and Backspace auto-repeat.
+constexpr uint32_t kTmRepeatDelayMs = 450, kTmRepeatMs = 70;
+enum : uint8_t {
+    kTmEsc = 0, kTmF1 = 1, kTmF2 = 2, kTmF3 = 3, kTmTab = 8, kTmFn = 12, kTmShiftL = 16, kTmCtrl = 20,
+    kTmMeta = 21, kTmAltL = 22, kTmF4 = 40, kTmF5 = 41, kTmF6 = 42, kTmBksp = 43, kTmReturn = 55,
+    kTmUp = 58, kTmShiftR = 59, kTmAltR = 60, kTmLeft = 61, kTmDown = 62, kTmRight = 63,
+    kTmSpaceL = 68, kTmSpaceM = 69, kTmSpaceR = 70, kTmVolUp = 71,
+};
+// Plain and shifted character per bit; 0 for keys handled by number.
+constexpr char kTmChars[TANMATSU_KEYBOARD_BYTES * 8][2] = {
+    {0, 0},     {0, 0},     {0, 0},     {0, 0},       // esc f1 f2 f3
+    {'`', '~'}, {'1', '!'}, {'2', '@'}, {'3', '#'},
+    {0, 0},     {'q', 'Q'}, {'w', 'W'}, {'e', 'E'},   // tab
+    {0, 0},     {'a', 'A'}, {'s', 'S'}, {'d', 'D'},   // fn
+    {0, 0},     {'z', 'Z'}, {'x', 'X'}, {'c', 'C'},   // shift
+    {0, 0},     {0, 0},     {0, 0},     {'\\', '|'}, // ctrl meta alt
+    {'4', '$'}, {'5', '%'}, {'6', '^'}, {'7', '&'},
+    {'r', 'R'}, {'t', 'T'}, {'y', 'Y'}, {'u', 'U'},
+    {'f', 'F'}, {'g', 'G'}, {'h', 'H'}, {'j', 'J'},
+    {'v', 'V'}, {'b', 'B'}, {'n', 'N'}, {'m', 'M'},
+    {0, 0},     {0, 0},     {0, 0},     {0, 0},       // f4 f5 f6 backspace
+    {'9', '('}, {'0', ')'}, {'-', '_'}, {'=', '+'},
+    {'o', 'O'}, {'p', 'P'}, {'[', '{'}, {']', '}'},
+    {'l', 'L'}, {';', ':'}, {'\'', '"'}, {0, 0},      // return
+    {'.', '>'}, {'/', '?'}, {0, 0},     {0, 0},       // up shift
+    {0, 0},     {0, 0},     {0, 0},     {0, 0},       // altgr left down right
+    {'8', '*'}, {'i', 'I'}, {'k', 'K'}, {',', '<'},
+    {' ', ' '}, {' ', ' '}, {' ', ' '}, {0, 0},       // spaces, volume up
+};
+uint8_t s_tmPrev[TANMATSU_KEYBOARD_BYTES];
+uint8_t s_tmRepeatKey = 0xFF;
+uint32_t s_tmRepeatAtMs = 0;
+
+bool tmBit(const uint8_t *m, int b) { return (m[b >> 3] >> (b & 7)) & 1; }
+
+// The UI key for a fresh press, 0 for none.
+uint8_t tmKey(int b, const uint8_t *m) {
+    switch (b) {
+        case kTmEsc: return RK_BACK;
+        case kTmF1: return RK_HOME;
+        case kTmF2: return RK_MESSAGE;
+        case kTmF3: return RK_MAP;
+        case kTmF4: return RK_MONITOR;
+        case kTmF5: return RK_SUB_BACK;   // Stations
+        case kTmTab: return RK_TAB;
+        case kTmBksp: return RK_BKSP;
+        case kTmReturn: return RK_ENTER;
+        case kTmUp: case kTmVolUp: return RK_UP;
+        case kTmDown: return RK_DOWN;
+        case kTmLeft: return RK_LEFT;
+        case kTmRight: return RK_RIGHT;
+        default: break;
+    }
+    const bool alt = tmBit(m, kTmAltL) || tmBit(m, kTmAltR);
+    if (b == 32 && alt) return RK_FAVORITE;   // Alt+F
+    if (alt || tmBit(m, kTmCtrl) || tmBit(m, kTmMeta) || tmBit(m, kTmFn)) return 0;
+    return (uint8_t)kTmChars[b][tmBit(m, kTmShiftL) || tmBit(m, kTmShiftR) ? 1 : 0];
+}
+#endif
+
 #if defined(DEVICE_M9) || defined(DEVICE_MESH_DECK) || defined(DEVICE_TLORA_PAGER) || \
-    defined(DEVICE_TDECK_PRO)
+    defined(DEVICE_TDECK_PRO) || defined(DEVICE_TANMATSU)
 WakeButton s_bootBtn;   // BOOT: tap = screen off, hold = wake
 #endif
 
@@ -431,6 +496,11 @@ void hwBegin() {
     ledcSetup(KB_BL_PWM_CH, 12000, 8);
     ledcAttachPin(PIN_KB_BL, KB_BL_PWM_CH);
     ledcWrite(KB_BL_PWM_CH, 0);
+    pinMode(PIN_BOOT_BTN, INPUT_PULLUP);
+#elif defined(DEVICE_TANMATSU)
+    // The coprocessor came up in boardBegin(). Keys already held are not presses.
+    s_present = tanmatsuCoprocReadKeys(s_tmPrev);
+    Serial.printf("[kb] Tanmatsu keyboard %s\n", s_present ? "found" : "not answering; will retry");
     pinMode(PIN_BOOT_BTN, INPUT_PULLUP);
 #endif
 }
@@ -660,6 +730,37 @@ void hwPoll(uint32_t now) {
     if (digitalRead(PIN_KB_INT) != LOW && (int32_t)(now - s_nextKbPollMs) < 0) return;
     s_nextKbPollMs = now + 120;
     tdeckProDrain();
+#elif defined(DEVICE_TANMATSU)
+    // Volume down is the screen button (the power button belongs to the coprocessor).
+    screenServiceWakeButton(s_bootBtn, digitalRead(PIN_BOOT_BTN) == LOW, now, "volume down");
+    uint8_t m[TANMATSU_KEYBOARD_BYTES];
+    if (!tanmatsuCoprocReadKeys(m)) {
+        if (s_present) Serial.println("[kb] Tanmatsu keyboard read failed");
+        s_present = false;
+        return;
+    }
+    if (!s_present) {
+        s_present = true;
+        memcpy(s_tmPrev, m, sizeof(m));
+        return;
+    }
+    for (int b = 0; b < TANMATSU_KEYBOARD_BYTES * 8; b++) {
+        if (!tmBit(m, b) || tmBit(s_tmPrev, b)) continue;
+        const uint8_t k = tmKey(b, m);
+        if (!k) continue;
+#ifdef PLATY_SERIAL_KEYS
+        Serial.printf("[kb] bit %d key 0x%02X\n", b, k);
+#endif
+        input(k);
+        const bool rep = k == RK_UP || k == RK_DOWN || k == RK_LEFT || k == RK_RIGHT || k == RK_BKSP;
+        s_tmRepeatKey = rep ? (uint8_t)b : 0xFF;
+        s_tmRepeatAtMs = now + kTmRepeatDelayMs;
+    }
+    if (s_tmRepeatKey != 0xFF && tmBit(m, s_tmRepeatKey) && (int32_t)(now - s_tmRepeatAtMs) >= 0) {
+        input(tmKey(s_tmRepeatKey, m));
+        s_tmRepeatAtMs = now + kTmRepeatMs;
+    }
+    memcpy(s_tmPrev, m, sizeof(m));
 #else
     (void)now;
 #endif

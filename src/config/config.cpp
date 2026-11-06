@@ -262,6 +262,7 @@ void configFromJson(AppConfig &c, JsonObjectConst o) {
     if (o["rfLink"].is<const char *>()) {
         const char *rl = o["rfLink"].as<const char *>();
         c.rfLink = strcmp(rl, "lora") == 0 ? RfLink::Lora : strcmp(rl, "off") == 0 ? RfLink::Off : RfLink::Ble;
+        if (!HAS_BLE && c.rfLink == RfLink::Ble) c.rfLink = RfLink::Lora;
     }
     JsonObjectConst lr = o["lora"];
     if (lr) {

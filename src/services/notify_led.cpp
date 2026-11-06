@@ -3,6 +3,8 @@
 #include "services/messages.h"
 #if HAS_NOTIFY_LED && defined(DEVICE_MESH_DECK)
 #include "hal/mesh_deck_io.h"
+#elif HAS_NOTIFY_LED && defined(DEVICE_TANMATSU)
+#include "hal/tanmatsu_coproc.h"
 #endif
 #if HAS_KB_BLINK
 #include "hal/keyboard.h"
@@ -23,7 +25,7 @@ bool s_lit = false;
 bool s_preview = false;        // a Settings preview runs even with the screen on
 
 void setLight(LedColor c, bool on) {
-#if HAS_NOTIFY_LED && defined(DEVICE_MESH_DECK)
+#if HAS_NOTIFY_LED && (defined(DEVICE_MESH_DECK) || defined(DEVICE_TANMATSU))
     bool r = false, g = false, b = false;
     if (on) {
         switch (c) {
@@ -37,7 +39,12 @@ void setLight(LedColor c, bool on) {
             default: break;
         }
     }
+#if defined(DEVICE_TANMATSU)
+    // The message LED; these are bright, so a quarter is plenty.
+    tanmatsuCoprocSetLed(TANMATSU_LED_MESSAGE, r ? 64 : 0, g ? 64 : 0, b ? 64 : 0);
+#else
     meshDeckSetLed(r, g, b);
+#endif
 #elif HAS_KB_BLINK
     (void)c;
     keyboardSetBacklight(on ? 255 : 0);   // rests dark

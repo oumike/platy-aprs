@@ -25,7 +25,9 @@ bool sdMakeDirs(const char *) { return false; }
 #elif SD_USE_MMC
 #include <SD_MMC.h>
 #define CARD SD_MMC
+#if defined(DEVICE_WIO_TRACKER_L2)
 #include "wio_l2_io.h"
+#endif
 #else
 #include <SD.h>
 #include <SPI.h>
@@ -62,6 +64,25 @@ bool tryMount() {
     Serial.printf("[sd] mounted (soft SPI, %s), %llu MB\n", sdSoftCardTypeName(),
                   (unsigned long long)(sdSoftCardSize() / (1024ULL * 1024ULL)));
     return true;
+#elif SD_USE_MMC && defined(DEVICE_TANMATSU)
+    // Four-bit SDMMC; the slot's power is the P4's on-chip LDO channel 4,
+    // which the SDMMC driver turns on itself.
+    CARD.end();
+    if (!CARD.setPins(PIN_SDMMC_CLK, PIN_SDMMC_CMD, PIN_SDMMC_D0, PIN_SDMMC_D1, PIN_SDMMC_D2,
+                      PIN_SDMMC_D3)) {
+        Serial.println("[sd] SDMMC pin setup failed");
+        return false;
+    }
+    if (CARD.begin("/sdcard", /*mode1bit=*/false, /*format_if_mount_failed=*/false)) {
+        if (CARD.cardType() != CARD_NONE) {
+            Serial.printf("[sd] mounted (SDMMC 4-bit), %llu MB, %llu MB used\n",
+                          (unsigned long long)(CARD.cardSize() / (1024ULL * 1024ULL)),
+                          (unsigned long long)(CARD.usedBytes() / (1024ULL * 1024ULL)));
+            return true;
+        }
+        CARD.end();
+    }
+    return false;
 #elif SD_USE_MMC
     // As camillia-mt: power the slot (expander bit 14) and set the 1-bit pins on
     // every attempt, and leave it unpowered when there is nothing to mount. A

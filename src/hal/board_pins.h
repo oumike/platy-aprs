@@ -1,9 +1,9 @@
 #pragma once
 // Selects the pin map for the build target. Each map also defines the
 // capability flags: BOARD_NAME, HAS_TOUCH, HAS_KEYBOARD, HAS_BUZZER (piezo),
-// LORA_CHIP_LR1110 / LORA_CHIP_SX1262, SD_USE_MMC, and optionally
+// LORA_CHIP_LR1110 / LORA_CHIP_SX1262 / LORA_CHIP_TANMATSU, SD_USE_MMC, and optionally
 // HAS_SD_CARD, HAS_BATTERY and HAS_WAKE_BUTTON (default 1), SD_USE_SOFT_SPI,
-// HAS_I2S_AUDIO, HAS_ES8311, HAS_NOTIFY_LED, HAS_KB_BLINK, HAS_ROTATION and HAS_EINK (default 0).
+// HAS_I2S_AUDIO, HAS_ES8311, HAS_ES8156, HAS_BLE (default 1), HAS_NOTIFY_LED, HAS_KB_BLINK, HAS_ROTATION and HAS_EINK (default 0).
 #if defined(DEVICE_M9)
 #include "pins_m9.h"
 #elif defined(DEVICE_WIO_TRACKER_L2)
@@ -20,8 +20,10 @@
 #include "pins_tlora_pager.h"
 #elif defined(DEVICE_TDECK_PRO)
 #include "pins_tdeck_pro.h"
+#elif defined(DEVICE_TANMATSU)
+#include "pins_tanmatsu.h"
 #else
-#error "No board selected: define DEVICE_M9, DEVICE_WIO_TRACKER_L2, DEVICE_TDECK, DEVICE_MESH_DECK, DEVICE_CROWPANEL_35, DEVICE_CROWPANEL_50, DEVICE_TLORA_PAGER or DEVICE_TDECK_PRO"
+#error "No board selected: define DEVICE_M9, DEVICE_WIO_TRACKER_L2, DEVICE_TDECK, DEVICE_MESH_DECK, DEVICE_CROWPANEL_35, DEVICE_CROWPANEL_50, DEVICE_TLORA_PAGER, DEVICE_TDECK_PRO or DEVICE_TANMATSU"
 #endif
 #ifndef HAS_SD_CARD
 #define HAS_SD_CARD 1
@@ -52,4 +54,16 @@
 #endif
 #ifndef HAS_EINK
 #define HAS_EINK 0       // 1-bit e-paper panel: monochrome UI, no animations
+#endif
+#ifndef HAS_ES8156
+#define HAS_ES8156 0
+#endif
+#ifndef HAS_BLE
+#define HAS_BLE 1        // Bluetooth KISS TNC link
+#endif
+#ifndef LORA_CHIP_TANMATSU
+#define LORA_CHIP_TANMATSU 0
+#endif
+#ifndef LORA_CHIP_LR1110
+#define LORA_CHIP_LR1110 0
 #endif

@@ -10,6 +10,9 @@
 #include "tlora_pager_io.h"
 #elif defined(DEVICE_TDECK_PRO)
 #include "tdeck_pro_io.h"
+#elif defined(DEVICE_TANMATSU)
+#include "tanmatsu_coproc.h"
+#include "tanmatsu_lora.h"
 #endif
 
 static uint16_t s_battMv = 0;
@@ -112,6 +115,12 @@ void boardBegin() {
     digitalWrite(PIN_GPS_EN, LOW);
     tdeckProIoBegin();
     delay(20);
+#elif defined(DEVICE_TANMATSU)
+    // The coprocessor first (keyboard, backlights, C6 power), then the C6:
+    // ESP-Hosted must be up on this board's SDIO pins before anything touches
+    // Wi-Fi, and the LoRa radio is behind it too.
+    if (tanmatsuCoprocBegin()) tanmatsuCoprocSetDisplayBacklight(0);   // dark until the panel is up
+    tanmatsuHostedBegin();
 #endif
 }
 
@@ -135,6 +144,12 @@ uint16_t boardBatteryMilliVolts() {
     if (s_battMv != 0 && now - s_battLastMs < 5000) return s_battMv;
     s_battLastMs = now;
     if (const uint16_t mv = tdeckProBatteryMv()) s_battMv = mv;
+    return s_battMv;
+#elif defined(DEVICE_TANMATSU)
+    if (s_battMv != 0 && now - s_battLastMs < 5000) return s_battMv;
+    s_battLastMs = now;
+    if (const uint16_t mv = tanmatsuCoprocBatteryMv())
+        s_battMv = s_battMv == 0 ? mv : (uint16_t)((s_battMv * 3 + mv) / 4);
     return s_battMv;
 #else
     if (s_battMv != 0 && now - s_battLastMs < 5000) return s_battMv;

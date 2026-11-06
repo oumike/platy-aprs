@@ -14,6 +14,7 @@
 #   -5, --crowpanel-50     Elecrow CrowPanel Advance 5.0
 #   -l, --tlora-pager      LilyGo T-LoRa Pager
 #   -P, --tdeck-pro        LilyGo T-Deck Pro
+#   -T, --tanmatsu         Nicolai Electronics Tanmatsu
 #   -p, --port PORT        upload/monitor port (default: PlatformIO auto-detect)
 #   -e, --erase            erase flash before uploading (wipes config; M9: one esptool session)
 #   -c, --fullclean        full clean before building
@@ -46,6 +47,7 @@ env_label() {
 		crowpanel-50)   echo "Elecrow CrowPanel Advance 5.0" ;;
 		tlora-pager)    echo "LilyGo T-LoRa Pager" ;;
 		tdeck-pro)      echo "LilyGo T-Deck Pro" ;;
+		tanmatsu)       echo "Nicolai Electronics Tanmatsu" ;;
 		*)              echo "$1" ;;
 	esac
 }
@@ -56,7 +58,7 @@ format_duration() {
 	else printf '%dm %02ds' $((t / 60)) $((t % 60)); fi
 }
 
-usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -68,6 +70,7 @@ while [[ $# -gt 0 ]]; do
 		-5|--crowpanel-50)   ENV_NAME="crowpanel-50" ;;
 		-l|--tlora-pager)    ENV_NAME="tlora-pager" ;;
 		-P|--tdeck-pro)      ENV_NAME="tdeck-pro" ;;
+		-T|--tanmatsu)       ENV_NAME="tanmatsu" ;;
 		-p|--port)           PORT="${2:?--port needs a value}"; shift ;;
 		-e|--erase)          ERASE=true ;;
 		-c|--fullclean)      FULLCLEAN=true ;;

@@ -351,6 +351,8 @@ const char *otaAssetSlug() {
     return "tlora-pager";
 #elif defined(DEVICE_TDECK_PRO)
     return "tdeck-pro";
+#elif defined(DEVICE_TANMATSU)
+    return "tanmatsu";
 #else
     return "";
 #endif

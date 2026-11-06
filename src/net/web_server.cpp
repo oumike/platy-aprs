@@ -87,6 +87,7 @@ void handleGetConfig() {
     caps["led"] = notifyLedPresent();
     caps["kbBlink"] = notifyKbBlinkPresent();
     caps["orientation"] = displayCanRotate();
+    caps["ble"] = (bool)HAS_BLE;
 #if HAS_EINK
     caps["theme"] = false;   // e-paper: always the light monochrome theme
     caps["brightness"] = false;   // frontlight stays off
