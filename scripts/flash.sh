@@ -27,8 +27,19 @@ FIRMWARE=${ARGS[0]:-}
 PORT=${ARGS[1]:-/dev/ttyUSB0}
 
 if [[ -z "$FIRMWARE" ]]; then
-    # Fall back to the only factory image in the current directory.
-    FIRMWARE=$(ls platy-aprs-*.bin 2>/dev/null | grep -v -- '-ota\.bin$' | sort -V | tail -1)
+    # Fall back to the factory image in the current directory, but only when
+    # there is exactly one: a release folder holds every board's image.
+    IMAGES=()
+    for f in platy-aprs-*.bin; do
+        [[ -f "$f" && "$f" != *-ota.bin ]] && IMAGES+=("$f")
+    done
+    if (( ${#IMAGES[@]} == 1 )); then
+        FIRMWARE=${IMAGES[0]}
+    elif (( ${#IMAGES[@]} > 1 )); then
+        echo "Several factory images here; name the one for this board:" >&2
+        printf '  %s\n' "${IMAGES[@]}" >&2
+        exit 1
+    fi
 fi
 
 if [[ -z "$FIRMWARE" || ! -f "$FIRMWARE" ]]; then
@@ -44,13 +55,15 @@ if command -v esptool.py >/dev/null 2>&1; then ESPTOOL=(esptool.py)
 elif command -v esptool >/dev/null 2>&1; then ESPTOOL=(esptool)
 else ESPTOOL=(python3 -m esptool); fi
 
+# Erase and write in one esptool session: some USB-UART bridges (the M9's)
+# reset the board between sessions.
+WRITE_ARGS=(-z)
 if [[ "$ERASE" == "1" ]]; then
-    echo "Erasing $PORT (settings will be lost)..."
-    "${ESPTOOL[@]}" --chip auto --port "$PORT" --baud 921600 \
-        --before default_reset --after no_reset erase_flash
+    echo "Erasing $PORT first (settings will be lost)..."
+    WRITE_ARGS+=(--erase-all)
 fi
 
 echo "Flashing $FIRMWARE to $PORT..."
 "${ESPTOOL[@]}" --chip auto --port "$PORT" --baud 921600 \
     --before default_reset --after hard_reset \
-    write_flash -z 0x0 "$FIRMWARE"
+    write_flash "${WRITE_ARGS[@]}" 0x0 "$FIRMWARE"

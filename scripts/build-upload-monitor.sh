@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build, upload and monitor a firmware target.
 #
-#   scripts/build-upload-monitor.sh                  device menu, then build + upload + monitor
+#   scripts/build-upload-monitor.sh                  device menu (needs a terminal), then build + upload + monitor
 #   scripts/build-upload-monitor.sh --wio-tracker-l2 [--port /dev/cu.usbmodem101]
 #   scripts/build-upload-monitor.sh -B               build every target, print a pass/fail summary
 #
@@ -14,7 +14,7 @@
 #   -5, --crowpanel-50     Elecrow CrowPanel Advance 5.0
 #   -l, --tlora-pager      LilyGo T-LoRa Pager
 #   -P, --tdeck-pro        LilyGo T-Deck Pro
-#   -T, --tanmatsu         Nicolai Electronics Tanmatsu (tries each USB port: P4 and C6 both enumerate)
+#   -T, --tanmatsu         Nicolai Electronics Tanmatsu (tries its two Espressif USB ports: P4 and C6)
 #   -p, --port PORT        upload/monitor port (default: PlatformIO auto-detect)
 #   -e, --erase            erase flash before uploading (wipes config; M9: one esptool session)
 #   -c, --fullclean        full clean before building
@@ -117,8 +117,9 @@ if [[ -z "$ENV_NAME" ]]; then
 	mapfile_envs=()
 	while IFS= read -r e; do mapfile_envs+=("$e"); done < <(all_envs)
 	if [[ ! -t 0 ]]; then
-		ENV_NAME="${mapfile_envs[0]}"
-		echo "Non-interactive shell, using $(env_label "$ENV_NAME") [$ENV_NAME]"
+		# Never guess: the board on the port may not be the one assumed.
+		echo "No device flag and no terminal to ask: pass one (e.g. --m9)." >&2
+		usage 1
 	else
 	echo "Select a device:"
 	for i in "${!mapfile_envs[@]}"; do
@@ -149,14 +150,23 @@ print_hashes() {
 # The Tanmatsu enumerates two USB serial ports: the ESP32-P4 and its ESP32-C6
 # radio coprocessor, and PlatformIO's auto-detect can pick the C6. That's
 # harmless, since esptool stops on the chip mismatch before writing anything,
-# so try each port in turn and keep the first that works (camillia-mt).
+# so try each port in turn and keep the first that works (camillia-mt). Only
+# Espressif USB serial/JTAG ports (VID 303A) are tried, and only two: a failed
+# attempt leaves a board in its ROM bootloader, so any other board plugged in
+# is left alone and --port is required instead.
 needs_port_fallback() { [[ "$ENV_NAME" == tanmatsu && -z "$PORT" ]]; }
 
 serial_port_candidates() {
-	local p
-	for p in /dev/cu.usbmodem* /dev/ttyACM*; do
-		[[ -e "$p" ]] && echo "$p"
-	done
+	pio device list --serial --json-output 2>/dev/null | python3 -c '
+import json, sys
+try:
+    ports = json.load(sys.stdin)
+except ValueError:
+    ports = []
+for p in ports:
+    if "VID:PID=303A:" in p.get("hwid", "").upper():
+        print(p["port"])
+'
 	return 0
 }
 
@@ -170,7 +180,12 @@ pio_device_target() {
 	local ports=() p
 	while IFS= read -r p; do ports+=("$p"); done < <(serial_port_candidates)
 	if (( ${#ports[@]} == 0 )); then
-		echo "No USB serial ports found for $ENV_NAME. Is the device connected?" >&2
+		echo "No Espressif USB serial ports found for $ENV_NAME. Is the device connected? (or pass --port)" >&2
+		return 1
+	fi
+	if (( ${#ports[@]} > 2 )); then
+		echo "Espressif USB serial ports: ${ports[*]}" >&2
+		echo "More than the Tanmatsu's two (P4 and C6); pass --port so the other boards are left alone." >&2
 		return 1
 	fi
 	for p in "${ports[@]}"; do
