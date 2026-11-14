@@ -830,6 +830,17 @@ int focusedIndex(lv_obj_t *list) {
     return lv_obj_get_index(f);
 }
 
+// FNV-1a over what a list shows, to skip rebuilding it when nothing changed.
+struct Sig {
+    uint32_t h = 2166136261u;
+    void add(const void *p, size_t n) {
+        for (size_t i = 0; i < n; i++) h = (h ^ ((const uint8_t *)p)[i]) * 16777619u;
+    }
+    void add(const char *s) { add(s, strlen(s) + 1); }
+    void add(uint32_t v) { add(&v, sizeof(v)); }
+    uint32_t get() const { return h ? h : 1; }   // 0 means "not built"
+};
+
 lv_obj_t *addWrapItem(lv_obj_t *list, lv_group_t *grp, const char *text, lv_event_cb_t cb, void *ud,
                       const lv_font_t *font = uiFont(12)) {
     lv_obj_t *b = listButton(list, nullptr, text, false);
@@ -959,6 +970,36 @@ void monExpireAccents() {
     s_mon.anyAccent = still;
 }
 
+constexpr size_t kMonRows = 40;
+
+void monRowText(const LogEntry &e, char *buf, size_t cap) {
+    snprintf(buf, cap, "%s%s%s  %s", e.tx ? "TX " : "", e.viaIs ? "IS " : "", ageStr(e.uptimeS).c_str(), e.raw);
+}
+
+// prev: the newest packet shown before; newer ones are accented.
+lv_obj_t *monAddRow(const LogEntry &e, uint32_t prev) {
+    char buf[300];
+    monRowText(e, buf, sizeof(buf));
+    lv_obj_t *b = addWrapItem(s_mon.list, s_mon.grp, buf, nullptr, nullptr);
+    lv_obj_set_user_data(b, (void *)(uintptr_t)e.seq);
+    if (e.tx) lv_obj_set_user_flag(b, kUserFlagTx, true);
+    else if (e.viaIs) lv_obj_set_user_flag(b, kUserFlagViaIs, true);
+    // Not on first open: only packets that arrive while watching.
+    if (prev && e.seq > prev) {
+        s_mon.accSeq[s_mon.accNext] = e.seq;
+        s_mon.accMs[s_mon.accNext] = millis();
+        s_mon.accNext = (s_mon.accNext + 1) % kMonAccentMax;
+    }
+    if (monAccented(e.seq)) {
+        lv_obj_add_style(b, &s_stTile, 0);
+        lv_obj_add_style(b, &s_stTileFocus, LV_STATE_FOCUS_KEY);
+        s_mon.anyAccent = true;
+    } else {
+        monRowColor(b);
+    }
+    return b;
+}
+
 void refreshMonitor() {
     if (!s_mon.list) return;
     if (s_mon.anyAccent) monExpireAccents();
@@ -973,39 +1014,47 @@ void refreshMonitor() {
     }
     if (last == s_mon.shownSeq) return;
     // While the user is reading further down, don't move the list under them.
-    if (focusedIndex(s_mon.list) > 0) {
+    const int at = focusedIndex(s_mon.list);
+    if (at > 0) {
         lv_label_set_text_fmt(s_mon.note, "%lu new - scroll to top to update", (unsigned long)(last - s_mon.shownSeq));
         lv_obj_set_hidden(s_mon.note, false);
         return;
     }
     lv_obj_set_hidden(s_mon.note, true);
-    lv_obj_set_hidden(s_mon.empty, true);
     const uint32_t prev = s_mon.shownSeq;
     s_mon.shownSeq = last;
-    lv_obj_clean(s_mon.list);
-    for (size_t i = 0; i < packetLogCount() && i < 40; i++) {
-        const LogEntry *e = packetLogAt(i);
-        char buf[300];
-        snprintf(buf, sizeof(buf), "%s%s%s  %s", e->tx ? "TX " : "", e->viaIs ? "IS " : "", ageStr(e->uptimeS).c_str(), e->raw);
-        lv_obj_t *b = addWrapItem(s_mon.list, s_mon.grp, buf, nullptr, nullptr);
-        lv_obj_set_user_data(b, (void *)(uintptr_t)e->seq);
-        if (e->tx) lv_obj_set_user_flag(b, kUserFlagTx, true);
-        else if (e->viaIs) lv_obj_set_user_flag(b, kUserFlagViaIs, true);
-        // Not on first open: only packets that arrive while watching.
-        if (prev && e->seq > prev) {
-            s_mon.accSeq[s_mon.accNext] = e->seq;
-            s_mon.accMs[s_mon.accNext] = millis();
-            s_mon.accNext = (s_mon.accNext + 1) % kMonAccentMax;
-        }
-        if (monAccented(e->seq)) {
-            lv_obj_add_style(b, &s_stTile, 0);
-            lv_obj_add_style(b, &s_stTileFocus, LV_STATE_FOCUS_KEY);
-            s_mon.anyAccent = true;
-        } else {
-            monRowColor(b);
-        }
+    const size_t want = std::min(packetLogCount(), kMonRows);
+    lv_obj_set_hidden(s_mon.empty, want > 0);
+    // New packets go on top and the rows already shown stay, so a busy channel
+    // doesn't rebuild the whole list for every packet.
+    size_t add = 0;
+    while (add < want && packetLogAt(add)->seq > prev) add++;
+    size_t keep = want - add;
+    bool reuse = lv_obj_get_child_count(s_mon.list) >= keep;
+    for (size_t i = 0; reuse && i < keep; i++)
+        reuse = (uintptr_t)lv_obj_get_user_data(lv_obj_get_child(s_mon.list, (int32_t)i)) == packetLogAt(add + i)->seq;
+    if (!reuse) {
+        lv_obj_clean(s_mon.list);
+        keep = 0;
+        add = want;
     }
-    if (lv_obj_get_child_count(s_mon.list)) lv_group_focus_obj(lv_obj_get_child(s_mon.list, 0));
+    while (lv_obj_get_child_count(s_mon.list) > keep) lv_obj_delete(lv_obj_get_child(s_mon.list, -1));
+    char buf[300];
+    for (size_t i = 0; i < keep; i++) {   // their ages moved on
+        lv_obj_t *l = lv_obj_get_child(lv_obj_get_child(s_mon.list, (int32_t)i), 0);
+        monRowText(*packetLogAt(add + i), buf, sizeof(buf));
+        if (strcmp(lv_label_get_text(l), buf)) lv_label_set_text(l, buf);
+    }
+    for (size_t i = 0; i < add; i++) lv_obj_move_to_index(monAddRow(*packetLogAt(i), prev), (int32_t)i);
+    // Follow the newest packet when the user was on it (or just opened the
+    // list); leave the focus alone anywhere else, e.g. on Clear.
+    if ((at == 0 || !prev) && want) lv_group_focus_obj(lv_obj_get_child(s_mon.list, 0));
+    // The new rows joined the focus order last; put the kept ones after them.
+    for (size_t i = add; i < add + keep; i++) {
+        lv_obj_t *c = lv_obj_get_child(s_mon.list, (int32_t)i);
+        lv_group_remove_obj(c);
+        lv_group_add_obj(s_mon.grp, c);
+    }
 }
 
 void openMonitor() {
@@ -1133,6 +1182,7 @@ struct {
     uint32_t favGen;
     uint32_t lastBuildS;
     char calls[60][10];
+    bool favs[60];
     uint16_t packets[60];   // per row, to spot stations heard again
     size_t shown;
     bool built;
@@ -1174,58 +1224,92 @@ void staExpireAccents() {
     s_sta.anyAccent = still;
 }
 
+constexpr size_t kStaRows = 60;
+
+// The rows as they'd be now: favorites first, then everyone else; each most recently heard first.
+size_t stationRows(const Station **rows, bool *favs) {
+    const size_t total = stationDbCount();
+    size_t n = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        for (size_t i = 0; i < total && n < kStaRows; i++) {
+            const Station *s = stationDbAt(i);
+            const bool fav = favIs(s->call);
+            if (fav != (pass == 0)) continue;
+            rows[n] = s;
+            favs[n++] = fav;
+        }
+    }
+    return n;
+}
+
+void staAccentNow(const char *call) {
+    strlcpy(s_sta.accCall[s_sta.accNext], call, sizeof(s_sta.accCall[0]));
+    s_sta.accMs[s_sta.accNext] = millis();
+    s_sta.accNext = (s_sta.accNext + 1) % kMonAccentMax;
+}
+
 void refreshStations() {
     if (!s_sta.list) return;
     if (s_sta.anyAccent) staExpireAccents();
-    // Rebuild on new data, and every 30 s so the ages stay current.
+    // Update on new data, and every 30 s so the ages stay current.
     if (s_sta.gen == g_dataGen && s_sta.favGen == g_favGen && uptimeS() - s_sta.lastBuildS < 30) return;
     s_sta.gen = g_dataGen;
     s_sta.favGen = g_favGen;
     s_sta.lastBuildS = uptimeS();
+
+    const Station *rows[kStaRows];
+    bool favs[kStaRows];
+    const size_t n = stationRows(rows, favs);
+    bool same = s_sta.built && n == s_sta.shown && lv_obj_get_child_count(s_sta.list) == n;
+    for (size_t i = 0; same && i < n; i++) same = favs[i] == s_sta.favs[i] && !strcmp(rows[i]->call, s_sta.calls[i]);
+    if (same) {
+        // Same stations in the same order: update ages and accents in place.
+        for (size_t i = 0; i < n; i++) {
+            lv_obj_t *b = lv_obj_get_child(s_sta.list, (int32_t)i);
+            lv_obj_t *age = lv_obj_get_child(b, -1);
+            const String a = ageStr(rows[i]->lastHeardS);
+            if (strcmp(lv_label_get_text(age), a.c_str())) lv_label_set_text(age, a.c_str());
+            if (rows[i]->packets == s_sta.packets[i]) continue;
+            s_sta.packets[i] = rows[i]->packets;
+            staAccentNow(rows[i]->call);
+            staRowAccent(b, true);
+            s_sta.anyAccent = true;
+        }
+        return;
+    }
 
     char keep[10] = "";
     const int fi = focusedIndex(s_sta.list);
     if (fi >= 0) strlcpy(keep, s_sta.calls[fi], sizeof(keep));
 
     // Previous rows, to accent stations that are new or heard again since.
-    char prevCalls[60][10];
-    uint16_t prevPackets[60];
+    char prevCalls[kStaRows][10];
+    uint16_t prevPackets[kStaRows];
     const size_t prevN = s_sta.shown;
     memcpy(prevCalls, s_sta.calls, sizeof(prevCalls));
     memcpy(prevPackets, s_sta.packets, sizeof(prevPackets));
 
     lv_obj_clean(s_sta.list);
     lv_obj_t *refocus = nullptr;
-    const size_t total = stationDbCount();
-    size_t n = 0;
-    // Favorites first, then everyone else; each most recently heard first.
-    for (int pass = 0; pass < 2; pass++) {
-        for (size_t i = 0; i < total && n < 60; i++) {
-            const Station *s = stationDbAt(i);
-            const bool fav = favIs(s->call);
-            if (fav != (pass == 0)) continue;
-            strlcpy(s_sta.calls[n], s->call, sizeof(s_sta.calls[n]));
-            lv_obj_t *b = addRow(s_sta.list, s_sta.grp, fav, s->call, ageStr(s->lastHeardS).c_str(), [](lv_event_t *e) {
-                const size_t idx = (size_t)(uintptr_t)lv_event_get_user_data(e);
-                openStationDetail(s_sta.calls[idx]);
-            }, (void *)(uintptr_t)n);
-            if (keep[0] && !strcmp(keep, s->call)) refocus = b;
-            s_sta.packets[n] = s->packets;
-            lv_obj_set_user_data(b, (void *)(uintptr_t)(n + 1));
-            if (s_sta.built) {
-                size_t j = 0;
-                while (j < prevN && strcmp(prevCalls[j], s->call)) j++;
-                if (j == prevN || prevPackets[j] != s->packets) {
-                    strlcpy(s_sta.accCall[s_sta.accNext], s->call, sizeof(s_sta.accCall[0]));
-                    s_sta.accMs[s_sta.accNext] = millis();
-                    s_sta.accNext = (s_sta.accNext + 1) % kMonAccentMax;
-                }
-            }
-            if (staAccented(s->call)) {
-                staRowAccent(b, true);
-                s_sta.anyAccent = true;
-            }
-            n++;
+    for (size_t i = 0; i < n; i++) {
+        const Station *s = rows[i];
+        strlcpy(s_sta.calls[i], s->call, sizeof(s_sta.calls[i]));
+        s_sta.favs[i] = favs[i];
+        lv_obj_t *b = addRow(s_sta.list, s_sta.grp, favs[i], s->call, ageStr(s->lastHeardS).c_str(), [](lv_event_t *e) {
+            const size_t idx = (size_t)(uintptr_t)lv_event_get_user_data(e);
+            openStationDetail(s_sta.calls[idx]);
+        }, (void *)(uintptr_t)i);
+        if (keep[0] && !strcmp(keep, s->call)) refocus = b;
+        s_sta.packets[i] = s->packets;
+        lv_obj_set_user_data(b, (void *)(uintptr_t)(i + 1));
+        if (s_sta.built) {
+            size_t j = 0;
+            while (j < prevN && strcmp(prevCalls[j], s->call)) j++;
+            if (j == prevN || prevPackets[j] != s->packets) staAccentNow(s->call);
+        }
+        if (staAccented(s->call)) {
+            staRowAccent(b, true);
+            s_sta.anyAccent = true;
         }
     }
     s_sta.shown = n;
@@ -1390,6 +1474,7 @@ struct {
     lv_group_t *grp;
     char peer[10];
     uint32_t gen;
+    uint32_t sig;
     uint32_t seqs[150];
 } s_thr;
 
@@ -1470,6 +1555,19 @@ void refreshThread() {
     if (s_thr.gen == g_msgGen) return;
     messagesMarkRead(s_thr.peer);
     s_thr.gen = g_msgGen;
+    // Rebuild only if something shown changed (a resend, for one, changes nothing here).
+    Sig sig;
+    for (size_t i = 0, n = 0; i < messagesCount() && n < 150; i++) {
+        const ChatMsg *m = messagesAt(i);
+        if (strcasecmp(m->peer, s_thr.peer)) continue;
+        sig.add(m->seq);
+        sig.add((uint32_t)m->outgoing);
+        sig.add((uint32_t)m->state);
+        sig.add(m->text);
+        n++;
+    }
+    if (sig.get() == s_thr.sig) return;
+    s_thr.sig = sig.get();
     const bool inputFocused = lv_group_get_focused(s_thr.grp) == s_thr.input;
     lv_obj_clean(s_thr.list);
     size_t n = 0;
@@ -1520,6 +1618,7 @@ void openThread(const char *peer) {
     lv_obj_t *scr = newScreen((String(LV_SYMBOL_ENVELOPE " ") + peer).c_str(), &grp);
     s_thr.grp = grp;
     s_thr.gen = 0;
+    s_thr.sig = 0;
     makeFavButton(scr, grp, s_thr.peer);
     s_thr.list = makeList(scr);
     s_thr.input = makeMessageInput(scr, grp, "Type, Enter to send");
@@ -1681,6 +1780,7 @@ struct {
     uint32_t gen;
     uint32_t favGen;
     uint32_t lastBuildS;
+    uint32_t sig;
     char peers[40][10];
     char picked[10];   // the conversation a long press opened the menu for
     char refocus[10];  // after a star toggle moved it, focus this conversation
@@ -1722,10 +1822,26 @@ void refreshMessages() {
     s_msgs.gen = g_msgGen;
     s_msgs.favGen = g_favGen;
     s_msgs.lastBuildS = uptimeS();
+    auto threads = messagesThreads();
+    std::stable_partition(threads.begin(), threads.end(),
+                          [](const ChatThread &t) { return favIs(t.peer.c_str()); });
+    // Rebuild only if something shown changed (the ages, say, mostly don't in 30 s).
+    Sig sig;
+    sig.add((uint32_t)messagesUnread());
+    for (size_t i = 0; i < threads.size() && i < 40; i++) {
+        const ChatThread &t = threads[i];
+        sig.add(t.peer.c_str());
+        sig.add((uint32_t)t.unread);
+        sig.add(t.lastUptimeS ? ageStr(t.lastUptimeS).c_str() : "");
+        sig.add((uint32_t)t.lastOutgoing);
+        sig.add(t.lastText.c_str());
+        sig.add((uint32_t)favIs(t.peer.c_str()));
+    }
+    if (sig.get() == s_msgs.sig && !s_msgs.refocus[0]) return;
+    s_msgs.sig = sig.get();
     const int fi = focusedIndex(s_msgs.list);
     lv_obj_t *refocusObj = nullptr;
     lv_obj_clean(s_msgs.list);
-    auto threads = messagesThreads();
     if (!threads.empty()) {
         lv_obj_t *b = addItem(s_msgs.list, s_msgs.grp, LV_SYMBOL_OK, "Mark all as read", [](lv_event_t *) {
             messagesMarkAllRead();
@@ -1735,8 +1851,6 @@ void refreshMessages() {
         addItem(s_msgs.list, s_msgs.grp, LV_SYMBOL_TRASH, "Delete all messages", [](lv_event_t *) { confirmDeleteAll(); });
     }
     addItem(s_msgs.list, s_msgs.grp, LV_SYMBOL_EDIT, "New message", [](lv_event_t *) { openNewMessage(); });
-    std::stable_partition(threads.begin(), threads.end(),
-                          [](const ChatThread &t) { return favIs(t.peer.c_str()); });
     size_t n = 0;
     for (const ChatThread &t : threads) {
         strlcpy(s_msgs.peers[n], t.peer.c_str(), sizeof(s_msgs.peers[n]));
@@ -1807,6 +1921,7 @@ void openMessages() {
     lv_obj_t *scr = newScreen(LV_SYMBOL_ENVELOPE " Messages", &grp);
     s_msgs.grp = grp;
     s_msgs.gen = 0;
+    s_msgs.sig = 0;
     s_msgs.list = makeList(scr);
     lv_obj_add_event_cb(scr, [](lv_event_t *) { s_msgs.list = nullptr; }, LV_EVENT_DELETE, nullptr);
     pushScreen(scr, grp, refreshMessages);
@@ -1979,13 +2094,19 @@ void refreshWifi() {
     }
     lv_label_set_text(s_wifi.info, t.c_str());
 
-    // Show results once the scan finishes, unless the user is already moving through them.
-    const bool scanning = wifiScanRunning();
-    if (s_wifi.wasScanning && !scanning && focusedIndex(s_wifi.list) < 0) {
-        wifiScanResults(s_wifi.shown);
-        rebuildWifiList(false);
+    // Show results once the scan finishes. If the user is moving through the
+    // list, wait until they leave it, unless there is nothing in it to lose.
+    if (wifiScanRunning()) {
+        s_wifi.wasScanning = true;
+    } else if (s_wifi.wasScanning) {
+        const int at = focusedIndex(s_wifi.list);
+        if (at < 0 || s_wifi.shown.empty()) {
+            s_wifi.wasScanning = false;
+            wifiScanResults(s_wifi.shown);
+            rebuildWifiList(false);
+            if (at >= 0) lv_group_focus_obj(lv_obj_get_child(s_wifi.list, -1));   // back on "Other network..."
+        }
     }
-    s_wifi.wasScanning = scanning;
 }
 
 void wifiScanUi() {
@@ -2148,16 +2269,20 @@ void refreshTnc() {
     String t = g_config.rfLink == RfLink::Ble ? String("State: ") + bleStateName(b.state)
                                               : String("Off. Turn it on in Settings > Connections.");
     if (b.peerAddress.length()) t += "\n" + (b.peerName.length() ? b.peerName + "  " : String()) + b.peerAddress;
-    if (b.state == BleState::Connected)
+    if (b.state == BleState::Connected) {
         t += "\nMTU " + String(b.mtu) + "  RX " + String(b.rxFrames) + "  TX " + String(b.txFrames);
-    else if (b.lastError.length())
+        t += "\nFrom radio: " + String(b.rxBytes) + " bytes" +
+             (b.rxDropped ? ", " + String(b.rxDropped) + " frames dropped" : String());
+    } else if (b.lastError.length())
         t += "\n" + b.lastError + (b.nextAttemptInS ? ", retry in " + String(b.nextAttemptInS) + "s" : String());
     if (b.scanning) t += "\nScanning...";
     lv_label_set_text(s_tnc.info, t.c_str());
 
     // Refresh results while scanning and once when it finishes, unless the
-    // user is already moving through them.
-    if ((b.scanning || s_tnc.wasScanning) && focusedIndex(s_tnc.list) < 0) {
+    // user is already moving through them (then once they leave the list).
+    if (b.scanning) s_tnc.wasScanning = true;
+    if (s_tnc.wasScanning && focusedIndex(s_tnc.list) < 0) {
+        s_tnc.wasScanning = b.scanning;
         s_tnc.shown = g_ble.scanResults();
         lv_obj_clean(s_tnc.list);
         for (size_t i = 0; i < s_tnc.shown.size(); i++) {
@@ -2176,7 +2301,6 @@ void refreshTnc() {
         }
         if (!b.scanning && s_tnc.shown.empty()) addWrapItem(s_tnc.list, s_tnc.grp, "No devices found", nullptr, nullptr);
     }
-    s_tnc.wasScanning = b.scanning;
 }
 
 void openTnc() {
@@ -2353,7 +2477,8 @@ void aprsIsSave() {
     AppConfig next = g_config;
     next.aprsIsServer = lv_textarea_get_text(s_aprsIs.server);
     next.aprsIsServer.trim();
-    next.aprsIsPort = (uint16_t)atoi(lv_textarea_get_text(s_aprsIs.port));
+    const long port = atol(lv_textarea_get_text(s_aprsIs.port));
+    next.aprsIsPort = port > 0 && port <= 65535 ? (uint16_t)port : 0;   // 0 fails validation
     next.aprsIsFilter = lv_textarea_get_text(s_aprsIs.filter);
     next.aprsIsFilter.trim();
     const char *pc = lv_textarea_get_text(s_aprsIs.passcode);

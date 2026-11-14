@@ -28,7 +28,10 @@ namespace {
 constexpr const char *kTileBase = "http://maps.camillia.sumat.org";
 constexpr int kTile = 256;
 constexpr int kMinZoom = 2, kMaxZoom = 17;
-constexpr int kSlots = 12;                     // decoded tiles kept in PSRAM (128 KB each)
+// Decoded tiles kept in PSRAM (128 KB each): every tile the view can touch,
+// plus a few spare so panning back doesn't reload.
+constexpr int kMinSlots = 12;
+constexpr int kSpareSlots = 6;
 constexpr size_t kMaxPng = 192 * 1024;
 constexpr uint32_t kRetryMs = 30000;
 constexpr int kPanStep = 60;
@@ -171,7 +174,10 @@ struct Map {
     int w, h;
     int zoom;
     double cx, cy;              // view centre, world pixels at `zoom`
-    TileSlot slots[kSlots];
+    TileSlot *slots;
+    int slotCount;
+    bool noRoom;                // a tile found no slot; wait before loading more
+    uint32_t noRoomMs;
     bool dirty;                 // tiles need re-blitting
     bool markersDirty;
     uint32_t dataGen;
@@ -192,20 +198,48 @@ double s_lastLat, s_lastLon;
 int32_t tilesAt(int z) { return (int32_t)1 << z; }
 
 TileSlot *findSlot(int z, int32_t x, int32_t y) {
-    for (auto &s : s_map->slots)
+    for (int i = 0; i < s_map->slotCount; i++) {
+        TileSlot &s = s_map->slots[i];
         if (s.state != Slot::Empty && s.z == z && s.x == x && s.y == y) return &s;
+    }
     return nullptr;
 }
 
+void visibleRange(int32_t &x0, int32_t &x1, int32_t &y0, int32_t &y1);
+int32_t wrapX(int32_t x);
+
+bool onScreen(const TileSlot &s) {
+    if (s.z != s_map->zoom) return false;
+    int32_t x0, x1, y0, y1;
+    visibleRange(x0, x1, y0, y1);
+    if (s.y < y0 || s.y > y1) return false;
+    for (int32_t tx = x0; tx <= x1; tx++)
+        if (wrapX(tx) == s.x) return true;
+    return false;
+}
+
+// A free slot, else the least recently used one off screen. Never a tile on
+// screen: loading would evict what it just loaded, round and round.
 TileSlot *allocSlot() {
-    TileSlot *best = nullptr;
-    for (auto &s : s_map->slots) {
-        if (s.state == Slot::Empty) { best = &s; break; }
-        if (!best || (int32_t)(s.used - best->used) < 0) best = &s;
+    Map &m = *s_map;
+    TileSlot *empty = nullptr, *lru = nullptr;
+    for (int i = 0; i < m.slotCount; i++) {
+        TileSlot &s = m.slots[i];
+        if (s.state == Slot::Empty) {
+            if (!empty || (s.px && !empty->px)) empty = &s;
+        } else if (s.px && !onScreen(s) && (!lru || (int32_t)(s.used - lru->used) < 0)) {
+            lru = &s;
+        }
     }
-    if (!best->px) best->px = (uint16_t *)heap_caps_malloc(kTile * kTile * 2, MALLOC_CAP_SPIRAM);
-    best->state = Slot::Empty;
-    return best->px ? best : nullptr;
+    if (empty && !empty->px) empty->px = (uint16_t *)heap_caps_malloc(kTile * kTile * 2, MALLOC_CAP_SPIRAM);
+    TileSlot *s = empty && empty->px ? empty : lru;
+    if (s) {
+        s->state = Slot::Empty;
+    } else {
+        m.noRoom = true;
+        m.noRoomMs = millis();
+    }
+    return s;
 }
 
 void tilePath(char *out, size_t n, int z, int32_t x, int32_t y) {
@@ -216,6 +250,7 @@ double viewLeft() { return s_map->cx - s_map->w / 2.0; }
 double viewTop() { return s_map->cy - s_map->h / 2.0; }
 
 void clampView() {
+    s_map->noRoom = false;   // the view moved: tiles that were on screen may be free now
     const double world = (double)kTile * tilesAt(s_map->zoom);
     s_map->cx = fmod(s_map->cx, world);
     if (s_map->cx < 0) s_map->cx += world;
@@ -496,6 +531,8 @@ void collectJob() {
 
 void scheduleJob() {
     Map &m = *s_map;
+    if (m.noRoom && millis() - m.noRoomMs < kRetryMs) return;
+    m.noRoom = false;
     int32_t x, y;
     if (!nextWanted(x, y)) return;
     if (loadFromSd(m.zoom, x, y)) {
@@ -553,6 +590,7 @@ void addMarker(int sx, int sy, const char *text, lv_color_t color, bool highligh
     lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
     lv_obj_set_style_border_color(dot, highlight ? lv_color_white() : lv_color_black(), 0);
     lv_obj_set_style_border_width(dot, highlight ? 2 : 1, 0);
+    lv_obj_set_clickable(dot, false);   // taps and drags belong to the map
 
     const lv_area_t a = {sx + d / 2 + 1, sy - 8,
                          sx + d / 2 + 1 + textWidth(text, uiFont(12)) + 4,
@@ -625,7 +663,7 @@ void updateInfo() {
     else
         snprintf(buf, sizeof(buf), "z%d  %s%s%s", m.zoom, state, state[0] ? "  " : "",
                  HAS_KEYBOARD ? "+/- zoom, N next, C me" : "drag to pan, tap a station");
-    lv_label_set_text(m.info, buf);
+    if (strcmp(lv_label_get_text(m.info), buf)) lv_label_set_text(m.info, buf);
 }
 
 // Cycles the selection through stations visible in the current view, nearest
@@ -676,12 +714,15 @@ bool centerOnMe() {
 
 void timerCb(lv_timer_t *) {
     Map &m = *s_map;
+    // Under another screen (a station's details): nothing to draw or load.
+    if (lv_obj_get_screen(m.root) != lv_screen_active()) return;
     const bool wifi = wifiStaConnected();
     if (wifi != m.wifi) {
         m.wifi = wifi;
         // Connectivity changed: retry failed tiles right away.
-        for (auto &s : m.slots)
-            if (s.state == Slot::Failed) s.state = Slot::Empty;
+        for (int i = 0; i < m.slotCount; i++)
+            if (m.slots[i].state == Slot::Failed) m.slots[i].state = Slot::Empty;
+        m.noRoom = false;
         m.dirty = true;
     }
     if (s_job.state == JobState::Done) collectJob();
@@ -797,7 +838,8 @@ void deleteCb(lv_event_t *) {
     s_lastLat = geo::worldYToLat(m->cy, m->zoom);
     s_lastLon = geo::worldXToLon(m->cx, m->zoom);
     lv_timer_delete(m->timer);
-    for (auto &s : m->slots) heap_caps_free(s.px);
+    for (int i = 0; i < m->slotCount; i++) heap_caps_free(m->slots[i].px);
+    free(m->slots);
     heap_caps_free(m->buf);
     heap_caps_free(m->heat);
     delete m;
@@ -813,17 +855,20 @@ void mapViewCreate(lv_obj_t *parent, lv_group_t *grp, void (*onStation)(const ch
     const int h = lv_obj_get_content_height(parent);
 
     Map *m = new Map();
-    memset(m->slots, 0, sizeof(m->slots));
     m->w = w;
     m->h = h;
     m->onStation = onStation;
+    const int cols = (w - 1) / kTile + 2, rows = (h - 1) / kTile + 2;
+    m->slotCount = std::max(kMinSlots, cols * rows + kSpareSlots);
+    m->slots = (TileSlot *)calloc(m->slotCount, sizeof(TileSlot));
     m->buf = (uint16_t *)heap_caps_malloc((size_t)w * h * 2, MALLOC_CAP_SPIRAM);
     lv_obj_t *root = lv_obj_create(parent);
     m->root = root;
-    if (!m->buf || !jobBuffersReady()) {
+    if (!m->buf || !m->slots || !jobBuffersReady()) {
         lv_obj_t *l = lv_label_create(root);
         lv_label_set_text(l, "Not enough memory for the map.");
         heap_caps_free(m->buf);
+        free(m->slots);
         delete m;
         return;
     }
