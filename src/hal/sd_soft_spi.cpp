@@ -493,6 +493,12 @@ void sdSoftEnd() {
 
 bool sdSoftMounted() { return sMounted; }
 
+bool sdSoftPresent() {
+    if (!sMounted) return false;
+    static uint8_t sector[512];
+    return readSectors(sector, 0, 1);
+}
+
 fs::FS &sdSoftFs() { return sFs; }
 
 uint64_t sdSoftCardSize() {

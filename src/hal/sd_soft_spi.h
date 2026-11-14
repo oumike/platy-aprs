@@ -22,6 +22,9 @@ void sdSoftEnd();
 
 bool sdSoftMounted();
 
+// Reads the first sector: true only while a mounted card still answers.
+bool sdSoftPresent();
+
 // The mounted card. Operations fail cleanly while it is unmounted.
 fs::FS &sdSoftFs();
 

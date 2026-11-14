@@ -41,19 +41,39 @@ uint32_t s_mountCount = 0;
 uint8_t s_failStreak = 0;
 uint32_t s_retryAtMs = 0;
 uint32_t s_lastAttemptMs = 0;
+uint32_t s_checkedMs = 0;
+// Background retries with no card, after which only sdRemount() tries again: a
+// failed probe blocks the loop.
 constexpr uint32_t kBackoffMs[] = {2000, 5000, 15000, 30000, 60000};
+constexpr size_t kBackoffSteps = sizeof(kBackoffMs) / sizeof(kBackoffMs[0]);
 constexpr uint32_t kMinAttemptGapMs = 3000;   // a failed probe can block for seconds
+constexpr uint32_t kCheckEveryMs = 10000;     // while mounted: is the card still there?
 
+// cardPresent() talks to the card: cardType() and the mounted flags only say what
+// was found at mount time, so they stay set after the card is pulled.
 #if SD_USE_SOFT_SPI
 // Bit-banged on pins of its own (both SPI hosts are taken), so nothing else
 // needs deselecting.
 void cardEnd() { sdSoftEnd(); }
-bool cardPresent() { return sdSoftMounted(); }
+bool cardPresent() { return sdSoftPresent(); }
 uint64_t cardTotal() { return sdSoftCardSize(); }
 uint64_t cardUsed() { return sdSoftUsedBytes(); }
 #else
 void cardEnd() { CARD.end(); }
-bool cardPresent() { return CARD.cardType() != CARD_NONE; }
+#if SD_USE_MMC
+bool cardPresent() {
+    // Opening the root makes FatFs ask the card for its status (CMD13).
+    File root = CARD.open("/");
+    const bool ok = root && root.isDirectory();
+    root.close();
+    return ok;
+}
+#else
+bool cardPresent() {
+    static uint8_t sector[512];
+    return CARD.cardType() != CARD_NONE && CARD.readRAW(sector, 0);
+}
+#endif
 uint64_t cardTotal() { return CARD.totalBytes(); }
 uint64_t cardUsed() { return CARD.usedBytes(); }
 #endif
@@ -115,26 +135,24 @@ bool tryMount() {
     return false;
 #else
     // The card shares the bus with the display and radio: keep their chip
-    // selects up while it is probed. The SD spec initialises cards at <=400 kHz;
-    // some refuse anything faster. Two rates, not more: with no card each one
-    // blocks the loop for a moment, and this runs again in the background.
+    // selects up while it is probed. One rate: the driver always initialises
+    // the card at 400 kHz (as the SD spec asks) before switching to this one,
+    // so a slower second try would only double the stall when there's no card.
     pinMode(PIN_SD_CS, OUTPUT);
     digitalWrite(PIN_SD_CS, HIGH);
     pinMode(PIN_LORA_CS, OUTPUT);
     digitalWrite(PIN_LORA_CS, HIGH);
     pinMode(PIN_TFT_CS, OUTPUT);
     digitalWrite(PIN_TFT_CS, HIGH);
-    static const uint32_t kSpeeds[] = {4000000UL, 400000UL};
-    for (uint32_t hz : kSpeeds) {
-        if (SD.begin(PIN_SD_CS, SPI, hz, "/sdcard", 5)) {
-            if (SD.cardType() != CARD_NONE) {
-                Serial.printf("[sd] mounted at %lu Hz, %llu MB\n", (unsigned long)hz,
-                              (unsigned long long)(SD.cardSize() / (1024ULL * 1024ULL)));
-                return true;
-            }
+    constexpr uint32_t kHz = 4000000UL;
+    if (SD.begin(PIN_SD_CS, SPI, kHz, "/sdcard", 5)) {
+        if (SD.cardType() != CARD_NONE) {
+            Serial.printf("[sd] mounted at %lu Hz, %llu MB\n", (unsigned long)kHz,
+                          (unsigned long long)(SD.cardSize() / (1024ULL * 1024ULL)));
+            return true;
         }
-        CARD.end();
     }
+    CARD.end();
     return false;
 #endif
 }
@@ -147,13 +165,23 @@ bool attempt() {
         s_mounted = true;
         s_mountCount++;
         s_failStreak = 0;
+        s_checkedMs = millis();
         return true;
     }
     if (s_failStreak == 0) Serial.println("[sd] no card mounted; retrying in the background");
-    const size_t n = sizeof(kBackoffMs) / sizeof(kBackoffMs[0]);
-    s_retryAtMs = millis() + kBackoffMs[s_failStreak < n ? s_failStreak : n - 1];
+    if (s_failStreak < kBackoffSteps) s_retryAtMs = millis() + kBackoffMs[s_failStreak];
+    else if (s_failStreak == kBackoffSteps) Serial.println("[sd] no card found; stopped looking until it's needed");
     if (s_failStreak < 0xFF) s_failStreak++;
     return false;
+}
+
+// The card was pulled: unmount, and watch for it for a while.
+void lost() {
+    Serial.println("[sd] card gone");
+    s_mounted = false;
+    cardEnd();
+    s_failStreak = 0;
+    s_retryAtMs = millis() + kBackoffMs[0];
 }
 
 }  // namespace
@@ -166,7 +194,13 @@ bool sdBegin() {
 }
 
 void sdLoop() {
-    if (s_mounted) return;
+    if (s_mounted) {
+        if (millis() - s_checkedMs < kCheckEveryMs) return;
+        s_checkedMs = millis();
+        if (!cardPresent()) lost();
+        return;
+    }
+    if (s_failStreak > kBackoffSteps) return;
     if ((int32_t)(millis() - s_retryAtMs) < 0) return;
     attempt();
 }
@@ -176,12 +210,10 @@ bool sdMounted() { return s_mounted; }
 uint32_t sdMountCount() { return s_mountCount; }
 
 bool sdRemount() {
-    if (s_mounted && cardPresent()) return true;
     if (s_mounted) {
-        // The card was pulled.
-        Serial.println("[sd] card gone");
-        s_mounted = false;
-        cardEnd();
+        s_checkedMs = millis();
+        if (cardPresent()) return true;
+        lost();
     }
     if (s_lastAttemptMs && millis() - s_lastAttemptMs < kMinAttemptGapMs) return false;
     return attempt();
@@ -202,6 +234,7 @@ String sdStatusText() {
         return s;
     }
     const int32_t left = (int32_t)(s_retryAtMs - millis());
+    if (s_failStreak > kBackoffSteps) return "no card (restart after inserting one)";
     return left > 0 ? "no card (retry in " + String((left + 999) / 1000) + " s)" : String("no card");
 }
 

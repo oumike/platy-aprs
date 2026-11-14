@@ -111,7 +111,8 @@ bool backupSaveToSd(bool includeSecrets, String &nameOut, String &err) {
 std::vector<SdBackupInfo> backupListSd() {
     std::vector<SdBackupInfo> out;
     // Only a mounted card: the web page lists every few seconds, and a probe for
-    // a missing card blocks. sdLoop() mounts cards in the background.
+    // a missing card blocks. sdLoop() looks for cards in the background for a
+    // while after boot or a removal; saving a backup looks again.
     if (!sdMounted()) return out;
     File dir = sdFs().open(kDir);
     if (!dir || !dir.isDirectory()) return out;
