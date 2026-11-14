@@ -4,6 +4,9 @@
 #include "keys.h"
 #include <Arduino.h>
 #include <Wire.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <string.h>
 
 namespace {
 
@@ -11,6 +14,8 @@ namespace {
 constexpr uint8_t kXlOut0 = 0x02, kXlCfg0 = 0x06;   // port 1 follows each
 int s_xlAddr = -1;
 uint8_t s_out[2] = {0xFF, 0xFF}, s_cfg[2] = {0xFF, 0xFF};   // cfg bit 1 = input
+// pagerIoSet runs from loop() and from the audio task.
+SemaphoreHandle_t s_lock = nullptr;
 
 bool i2cWrite(uint8_t addr, uint8_t reg, const uint8_t *v, size_t n) {
     Wire.beginTransmission(addr);
@@ -96,6 +101,7 @@ uint8_t translate(uint8_t keyNum, uint32_t now) {
 }  // namespace
 
 bool pagerIoBegin() {
+    if (!s_lock) s_lock = xSemaphoreCreateMutex();
     Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, I2C_FREQ);
     for (uint8_t a = 0x20; a <= 0x27 && s_xlAddr < 0; a++) {
         Wire.beginTransmission(a);
@@ -120,8 +126,17 @@ bool pagerIoBegin() {
 }
 
 bool pagerIoSet(uint8_t bit, bool high) {
+    if (!s_lock) return false;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    uint8_t out[2] = {s_out[0], s_out[1]}, cfg[2] = {s_cfg[0], s_cfg[1]};
     xlOutput(bit, high);
-    return xlFlush();
+    const bool ok = xlFlush();
+    if (!ok) {   // keep the cache what the chip has
+        memcpy(s_out, out, 2);
+        memcpy(s_cfg, cfg, 2);
+    }
+    xSemaphoreGive(s_lock);
+    return ok;
 }
 
 uint16_t pagerBatteryMv() {

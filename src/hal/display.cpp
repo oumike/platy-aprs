@@ -866,16 +866,26 @@ void displayBegin() {
 
     const int w = lcd.width();
     const int h = lcd.height();
-    // Sized for the longer side, so a later rotation still fits.
-    const size_t bytes = (size_t)(w > h ? w : h) * kBufLines * sizeof(uint16_t);
-    void *buf1 = heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    void *buf2 = heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    // One buffer: flushCb is done with it before it returns, so a second one
+    // would never be drawn into. Sized for the longer side, so a later rotation
+    // still fits; fewer lines if internal RAM is short.
+    const size_t line = (size_t)(w > h ? w : h) * sizeof(uint16_t);
+    size_t bytes = 0;
+    void *buf = nullptr;
+    for (int lines = kBufLines; !buf && lines > 0; lines /= 2) {
+        bytes = line * lines;
+        buf = heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    }
+    while (!buf) {   // nothing to draw with: say so rather than crash inside LVGL
+        Serial.println("[display] no internal RAM for a draw buffer");
+        delay(5000);
+    }
 
     lv_display_t *disp = lv_display_create(w, h);
     s_disp = disp;
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
     lv_display_set_flush_cb(disp, flushCb);
-    lv_display_set_buffers(disp, buf1, buf2, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_buffers(disp, buf, nullptr, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
 #if HAS_TOUCH
     s_touch = lv_indev_create();
     lv_indev_set_type(s_touch, LV_INDEV_TYPE_POINTER);
