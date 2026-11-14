@@ -46,11 +46,12 @@ bool backupRestore(JsonObjectConst root, String &err) {
     AppConfig next;
     next.wifiPassword = g_config.wifiPassword;
     next.adminPassword = g_config.adminPassword;
-    configFromJson(next, cfg);
-    err = configValidate(next);
+    err = configFromJson(next, cfg);
+    if (err.isEmpty()) err = configValidate(next);
     if (err.length()) return false;
-    g_config = next;
+    std::swap(g_config, next);
     if (!configSave()) {
+        std::swap(g_config, next);
         err = "Saving the configuration failed";
         return false;
     }

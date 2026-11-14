@@ -104,8 +104,8 @@ void handlePostConfig() {
         return;
     }
     AppConfig next = g_config;
-    configFromJson(next, in.as<JsonObjectConst>());
-    const String problem = configValidate(next);
+    String problem = configFromJson(next, in.as<JsonObjectConst>());
+    if (problem.isEmpty()) problem = configValidate(next);
     if (problem.length()) {
         sendError(422, problem);
         return;
@@ -124,15 +124,16 @@ void handlePostConfig() {
     const bool loraChanged = next.rfLink != g_config.rfLink || next.loraFreqMhz != g_config.loraFreqMhz ||
                              next.loraSf != g_config.loraSf || next.loraBwKhz != g_config.loraBwKhz ||
                              next.loraCr != g_config.loraCr || next.loraPowerDbm != g_config.loraPowerDbm;
-    g_config = next;
+    std::swap(g_config, next);
+    if (!configSave()) {
+        std::swap(g_config, next);   // all or nothing
+        sendError(500, "Failed to write config");
+        return;
+    }
     screenApplyBrightness();
     if (tzChanged) {
         setenv("TZ", g_config.timezone.c_str(), 1);
         tzset();
-    }
-    if (!configSave()) {
-        sendError(500, "Failed to write config");
-        return;
     }
     if (wifiChanged) s_pendingWifiApply = true;
     if (tncChanged) g_ble.reconfigure();
@@ -154,6 +155,8 @@ void fillTncStatus(JsonObject t) {
     t["mtu"] = b.mtu;
     t["rxFrames"] = b.rxFrames;
     t["txFrames"] = b.txFrames;
+    t["rxBytes"] = b.rxBytes;
+    t["rxDropped"] = b.rxDropped;
     t["retryInS"] = b.nextAttemptInS;
 }
 

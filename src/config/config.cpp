@@ -2,6 +2,8 @@
 #include "aprs/passcode.h"
 #include <LittleFS.h>
 #include <sys/stat.h>
+#include <limits>
+#include <type_traits>
 
 AppConfig g_config;
 
@@ -67,6 +69,7 @@ const uint16_t kLedTimeoutSecs[] = {5, 10, 15, 30, 60, 120, 300, 0};
 const int kLedTimeoutCount = sizeof(kLedTimeoutSecs) / sizeof(kLedTimeoutSecs[0]);
 
 static const char *kPath = "/config.json";
+static const char *kTmpPath = "/config.json.tmp";
 
 String AppConfig::fullCallsign() const {
     String s = callsign;
@@ -206,13 +209,29 @@ static void takeChar(JsonObjectConst o, const char *key, char &dst) {
     }
 }
 
+// The first number configFromJson() could not store, as a message.
+static String s_badNum;
+
+// A present number must fit the field; converting would wrap or zero it.
 template <typename T>
 static void takeNum(JsonObjectConst o, const char *key, T &dst) {
     JsonVariantConst v = o[key];
-    if (v.is<double>() || v.is<long>()) dst = v.as<T>();
+    if (v.isNull()) return;
+    if (v.is<T>()) {
+        dst = v.as<T>();
+        return;
+    }
+    if (s_badNum.length()) return;
+    char msg[96];
+    if (std::is_floating_point<T>::value) snprintf(msg, sizeof(msg), "%s must be a number", key);
+    else
+        snprintf(msg, sizeof(msg), "%s must be a whole number from %lld to %llu", key,
+                 (long long)std::numeric_limits<T>::min(), (unsigned long long)std::numeric_limits<T>::max());
+    s_badNum = msg;
 }
 
-void configFromJson(AppConfig &c, JsonObjectConst o) {
+String configFromJson(AppConfig &c, JsonObjectConst o) {
+    s_badNum = "";
     JsonObjectConst st = o["station"];
     if (st) {
         takeStr(st, "callsign", c.callsign);
@@ -362,6 +381,7 @@ void configFromJson(AppConfig &c, JsonObjectConst o) {
             takeStr(q, ("m" + String(i + 1)).c_str(), c.quickMsgs[i]);
             c.quickMsgs[i].trim();
         }
+    return s_badNum;
 }
 
 String configValidate(const AppConfig &c) {
@@ -380,7 +400,9 @@ String configValidate(const AppConfig &c) {
     if (c.fixedLon < -180 || c.fixedLon > 180) return "Longitude out of range";
     if (c.beaconIntervalS != 0 && c.beaconIntervalS < 60) return "Beacon interval must be at least 60 s";
     if (c.smart.fastRateS < 30) return "SmartBeaconing fast rate must be at least 30 s";
+    if (c.smart.slowRateS < c.smart.fastRateS) return "SmartBeaconing slow rate must be at least the fast rate";
     if (c.smart.slowSpeedKmh >= c.smart.fastSpeedKmh) return "SmartBeaconing slow speed must be below fast speed";
+    if (c.aprsIsPort == 0) return "APRS-IS port must be 1-65535";
     if (c.aprsIsPasscode < -1 || c.aprsIsPasscode > 32767) return "Passcode must be -1 (auto) or 0-32767";
     if (c.loraFreqMhz < 150 || c.loraFreqMhz > 960) return "LoRa frequency must be 150-960 MHz";
     if (c.loraSf < 7 || c.loraSf > 12) return "LoRa spreading factor must be 7-12";
@@ -403,28 +425,47 @@ void configResetToDefaults() { g_config = AppConfig(); }
 static bool s_fresh = false;
 bool configIsFresh() { return s_fresh; }
 
+// Loads one stored copy into g_config; false if it is absent or unreadable.
+static bool loadFile(const char *path) {
+    // stat() rather than LittleFS.exists(), which logs an error when the file is absent.
+    struct stat st;
+    if (stat((String("/littlefs") + path).c_str(), &st) != 0) return false;
+    File f = LittleFS.open(path, "r");
+    if (!f) return false;
+    JsonDocument doc;
+    DeserializationError err = deserializeJson(doc, f);
+    f.close();
+    if (err) {
+        Serial.printf("[config] %s: parse error %s\n", path, err.c_str());
+        return false;
+    }
+    // The stored file carries the secrets under the same keys the web API accepts.
+    const String problem = configFromJson(g_config, doc.as<JsonObjectConst>());
+    if (problem.length()) Serial.printf("[config] %s: %s (kept the default)\n", path, problem.c_str());
+    return true;
+}
+
 bool configBegin() {
     if (!LittleFS.begin(true)) {
         Serial.println("[config] LittleFS mount failed; using defaults");
         return false;
     }
-    // stat() rather than LittleFS.exists(), which logs an error when the file is absent.
     struct stat st;
-    File f = stat("/littlefs/config.json", &st) == 0 ? LittleFS.open(kPath, "r") : File();
-    if (!f) {
+    const bool any = stat("/littlefs/config.json", &st) == 0 || stat("/littlefs/config.json.tmp", &st) == 0;
+    if (!any) {
         Serial.println("[config] no config yet; using defaults");
         s_fresh = true;
         return true;
     }
-    JsonDocument doc;
-    DeserializationError err = deserializeJson(doc, f);
-    f.close();
-    if (err) {
-        Serial.printf("[config] parse error %s; using defaults\n", err.c_str());
-        return false;
+    if (!loadFile(kPath)) {
+        // Older firmware removed the config before renaming the new copy over it.
+        if (!loadFile(kTmpPath)) {
+            Serial.println("[config] no readable config; using defaults");
+            return false;
+        }
+        Serial.println("[config] recovered the last saved copy");
+        LittleFS.rename(kTmpPath, kPath);
     }
-    // The stored file carries the secrets under the same keys the web API accepts.
-    configFromJson(g_config, doc.as<JsonObjectConst>());
     Serial.printf("[config] loaded, station %s\n", g_config.fullCallsign().c_str());
     return true;
 }
@@ -434,12 +475,15 @@ bool configSave() {
     configToJson(g_config, doc.to<JsonObject>());
     doc["wifi"]["password"] = g_config.wifiPassword;
     doc["device"]["adminPassword"] = g_config.adminPassword;
-    const char *tmp = "/config.json.tmp";
-    File f = LittleFS.open(tmp, "w");
+    File f = LittleFS.open(kTmpPath, "w");
     if (!f) return false;
+    const size_t want = measureJson(doc);
     const size_t n = serializeJson(doc, f);
     f.close();
-    if (n == 0) return false;
-    LittleFS.remove(kPath);
-    return LittleFS.rename(tmp, kPath);
+    if (n != want) {   // e.g. the filesystem is full: keep the current file
+        LittleFS.remove(kTmpPath);
+        return false;
+    }
+    // LittleFS renames over an existing file atomically.
+    return LittleFS.rename(kTmpPath, kPath);
 }

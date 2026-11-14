@@ -123,6 +123,7 @@ td,th{padding:5px 4px;border-bottom:1px solid #2a313b;text-align:left;vertical-a
 <button class="btn sec" onclick="scan(1)">Scan networks</button><div id="nets"></div>
 <label>Network (SSID)</label><input data-k="wifi.ssid" id="wssid">
 <label>Password <small id="wpw"></small></label><input type="password" id="wpass" autocomplete="new-password">
+<div class="chk" id="wclrw"><input type="checkbox" id="wclr">Forget the saved password (open network)</div>
 <label>Hostname</label><input data-k="wifi.hostname">
 <small>Once the device joins your network its setup access point shuts down. Reconnect to your network and open http://<span class="hn"></span>.local. If the network is unreachable for 60 s, the setup AP comes back.</small>
 </div></section>
@@ -203,7 +204,7 @@ function toast(t,bad){const m=$('#msg');m.textContent=t;m.style.background=bad?'
 // at the bottom and says when something is unsaved.
 let dirty=false;
 function setDirty(d){dirty=d;$('#savebar').classList.toggle('dirty',d);$('#dirty').textContent=d?'Unsaved changes':'All changes saved';$('#savebtn').disabled=!d}
-$$('[data-k],#wpass,#apass,#aclr').forEach(e=>{e.addEventListener('input',()=>setDirty(true));e.addEventListener('change',()=>setDirty(true))});
+$$('[data-k],#wpass,#wclr,#apass,#aclr').forEach(e=>{e.addEventListener('input',()=>setDirty(true));e.addEventListener('change',()=>setDirty(true))});
 // Accent colour: preset swatches (text colour chosen for contrast, as on the
 // device) or Custom with a hex code and the user's text colour.
 // Keep in step with kAccentPresets in config.cpp.
@@ -230,17 +231,19 @@ addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='
 async function load(){cfg=await (await fetch('/api/config')).json();
 $$('[data-k]').forEach(e=>{const v=get(cfg,e.dataset.k);if(e.type=='checkbox')e.checked=!!v;else e.value=v??''});
 if(cfg.caps.ble===false){const o=$('[data-k="rfLink"] option[value="ble"]');if(o)o.remove()}brv();accLoad();$$('.snd').forEach(e=>e.style.display=cfg.caps.sound?'':'none');$$('.vol').forEach(e=>e.style.display=cfg.caps.volume?'':'none');$$('.led').forEach(e=>e.style.display=cfg.caps.led?'':'none');$$('.ori').forEach(e=>e.style.display=cfg.caps.orientation?'':'none');$$('.thm').forEach(e=>e.style.display=cfg.caps.theme===false?'none':'');$$('.bri').forEach(e=>e.style.display=cfg.caps.brightness===false?'none':'');$$('.kbb').forEach(e=>e.style.display=cfg.caps.kbBlink?'':'none');$$('.lto').forEach(e=>e.style.display=cfg.caps.led||cfg.caps.kbBlink?'':'none');
-rfl();$('#cpc').textContent=cfg.aprsis.computedPasscode;$('#wpw').textContent=cfg.wifi.passwordSet?'(saved; leave blank to keep)':'';
+rfl();$('#cpc').textContent=cfg.aprsis.computedPasscode;$('#wpw').textContent=cfg.wifi.passwordSet?'(saved; leave blank to keep)':'';$('#wclrw').style.display=cfg.wifi.passwordSet?'':'none';
 $('#apw').textContent=cfg.device.adminPasswordSet?'(set; leave blank to keep)':'(none)';$$('.hn').forEach(e=>e.textContent=cfg.wifi.hostname);setDirty(false);tbonds().catch(()=>{})}
 function rfl(){const v=$('[data-k="rfLink"]').value;$('#lorac').style.display=v=='lora'?'':'none';$('#tncc').style.display=$('#tncc3').style.display=v=='ble'?'':'none'}
-async function save(){if(accCustom&&!hexOk($('#acchex').value))return toast('Accent color must be a hex code like #1e88e5',1);const o={};$$('[data-k]').forEach(e=>{let v=e.type=='checkbox'?e.checked:e.value;
-if(e.dataset.t=='num')v=Number(v);else if(e.dataset.t=='bool'&&e.type!='checkbox')v=v=='true';set(o,e.dataset.k,v)});
+async function save(){if(accCustom&&!hexOk($('#acchex').value))return toast('Accent color must be a hex code like #1e88e5',1);const o={};let bad;$$('[data-k]').forEach(e=>{let v=e.type=='checkbox'?e.checked:e.value;
+if(e.dataset.t=='num'){if(e.validity.badInput||(v.trim()!==''&&!isFinite(v))){bad=bad||e;return}if(v.trim()==='')return;v=Number(v)}else if(e.dataset.t=='bool'&&e.type!='checkbox')v=v=='true';set(o,e.dataset.k,v)});
+if(bad){const l=bad.previousElementSibling;return toast((l&&l.tagName=='LABEL'?l.textContent:bad.dataset.k)+': enter a number',1)}
 if($('#wpass').value)set(o,'wifi.password',$('#wpass').value);
+if($('#wclr').checked)set(o,'wifi.clearPassword',true);
 if($('#apass').value)set(o,'device.adminPassword',$('#apass').value);
 if($('#aclr').checked)set(o,'device.clearAdminPassword',true);
 const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)});
 const j=await r.json();if(!j.ok)return toast(j.error||'Save failed',1);setDirty(false);
-toast(j.wifiChanged?'Saved. Connecting to Wi-Fi…':'Saved');$('#wpass').value='';$('#apass').value='';$('#aclr').checked=false;load()}
+toast(j.wifiChanged?'Saved. Connecting to Wi-Fi…':'Saved');$('#wpass').value='';$('#wclr').checked=false;$('#apass').value='';$('#aclr').checked=false;load()}
 async function post(u,t){toast(t);const r=await fetch(u,{method:'POST'});const j=await r.json().catch(()=>({}));if(j.ok===false)toast(j.error,1);setTimeout(status,500)}
 async function tscan(start){const j=await (await fetch('/api/tnc/scan'+(start?'?start=1':''))).json();const d=$('#tnets');d.innerHTML='';
 (j.devices||[]).forEach(n=>{const e=document.createElement('div');e.className='net';e.innerHTML=esc(n.name)+(n.kiss?' <b>KISS</b>':'')+'<br><small>'+esc(n.address)+' · '+n.rssi+' dBm</small>';
@@ -324,7 +327,7 @@ $$('nav button').forEach(x=>{if(x.textContent.startsWith('Messages'))x.textConte
 $('#bst').innerHTML='<p>GPS: '+(!g.enabled?'off':!g.alive?'<span style="color:var(--bad)">no data</span>':g.fix?'<b style="color:var(--ok)">fix</b>, '+g.sats+' sats · '+g.lat.toFixed(5)+', '+g.lon.toFixed(5)+(g.altM!=null?' · '+Math.round(g.altM)+' m':'')+' · '+Math.round(g.speedKmh)+' km/h':'searching, '+g.sats+' sats')+
 '<br>Beacon: <b>'+b.mode+'</b>'+(b.lastAgoS!=null?' · last '+age(b.lastAgoS)+' ago':'')+(b.nextInS!=null?' · next in '+age(b.nextInS):'')+(b.waitingFor?' · <span style="color:var(--mut)">waiting for '+esc(b.waitingFor)+'</span>':'')+(b.lastError?'<br><small style="color:var(--bad)">'+esc(b.lastError)+'</small>':'')+'</p>';
 $('#tst').innerHTML='<p>TNC: <b style="color:'+(t.connected?'var(--ok)':'var(--mut)')+'">'+esc(t.state)+'</b>'+(t.name||t.address?' · '+esc(t.name||'')+' <small>'+esc(t.address)+'</small>':'')+
-(t.connected?'<br><small>MTU '+t.mtu+' · RX '+t.rxFrames+' · TX '+t.txFrames+'</small>':'')+(t.lastError&&!t.connected?'<br><small>'+esc(t.lastError)+(t.retryInS?', retry in '+t.retryInS+'s':'')+'</small>':'')+'</p>';
+(t.connected?'<br><small>MTU '+t.mtu+' · RX '+t.rxFrames+' · TX '+t.txFrames+' · '+t.rxBytes+' bytes from radio'+(t.rxDropped?', '+t.rxDropped+' frames dropped':'')+'</small>':'')+(t.lastError&&!t.connected?'<br><small>'+esc(t.lastError)+(t.retryInS?', retry in '+t.retryInS+'s':'')+'</small>':'')+'</p>';
 $('#lst').innerHTML='<p>LoRa: <b style="color:'+(L.state=='listening'||L.state=='transmitting'?'var(--ok)':L.state=='failed'?'var(--bad)':'var(--mut)')+'">'+esc(L.state)+'</b>'+(L.freqMhz?' · '+L.freqMhz.toFixed(3)+' MHz':'')+'<br><small>RX '+L.rxFrames+' · TX '+L.txFrames+' · bad '+L.rxBad+(L.lastRxAgoS!=null?' · last '+age(L.lastRxAgoS)+' ago, '+Math.round(L.lastRssi)+' dBm, SNR '+L.lastSnr.toFixed(1):'')+'</small>'+(L.lastError?'<br><small style="color:var(--bad)">'+esc(L.lastError)+'</small>':'')+'</p>';
 $('#st').innerHTML=s.callsign+' · v'+s.version+'<br>'+(w.staConnected?'Wi-Fi '+w.staSsid+' '+w.staIp:'Wi-Fi offline')+(w.apActive?' · AP on':'');
 $('#wst').innerHTML=w.staConnected?'<p style="color:var(--ok)">Connected to <b>'+w.staSsid+'</b> at <b>'+w.staIp+'</b> ('+w.rssi+' dBm).'+(w.apActive?' The setup AP will shut down shortly; reconnect to '+w.staSsid+' and open <b>http://'+w.staIp+'</b> or <b>http://'+w.hostname+'.local</b>.':'')+'</p>'

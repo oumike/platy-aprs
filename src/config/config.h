@@ -146,6 +146,8 @@ void configResetToDefaults();
 // JSON round-trip used by the web API. Secrets (passwords) are never emitted;
 // on input an absent or empty secret field leaves the stored value unchanged.
 void configToJson(const AppConfig &c, JsonObject out);
-void configFromJson(AppConfig &c, JsonObjectConst in);
+// Applies the fields present in `in`. Returns an empty string, or why a number
+// was rejected (that field keeps its value).
+String configFromJson(AppConfig &c, JsonObjectConst in);
 // Returns an empty string when valid, else a human-readable reason.
 String configValidate(const AppConfig &c);
