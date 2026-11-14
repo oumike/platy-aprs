@@ -136,8 +136,12 @@ void beaconLoop() {
             s_waiting = f.enabled ? "GPS fix" : "GPS (turned off)";
             return;
         }
-        due = useSmart() ? s_sb.due(now, f.speedKmh, f.course, params())
-                         : (!s_sb.hasSent() || now - s_sb.lastS() >= g_config.beaconIntervalS);
+        if (useSmart()) {
+            due = s_sb.due(now, f.speedKmh, f.course, params());
+        } else {
+            if (g_config.beaconIntervalS == 0) return;   // 0 = no automatic beacons, as for fixed
+            due = !s_sb.hasSent() || now - s_sb.lastS() >= g_config.beaconIntervalS;
+        }
     } else {
         if (!fixedSet()) {
             s_waiting = "fixed position";
@@ -172,8 +176,7 @@ BeaconStatus beaconStatus() {
     if (m != BeaconMode::Off && s_waiting.isEmpty()) {
         uint32_t rate = g_config.beaconIntervalS;
         if (useSmart()) rate = aprs::SmartBeacon::rateFor(gpsFix().speedKmh, params());
-        if (!b.sentAny) b.nextInS = 0;
-        else if (rate) b.nextInS = b.lastAgoS >= rate ? 0 : (int32_t)(rate - b.lastAgoS);
+        if (rate) b.nextInS = !b.sentAny || b.lastAgoS >= rate ? 0 : (int32_t)(rate - b.lastAgoS);
         if (b.nextInS >= 0 && b.nextInS < (int32_t)holdoffS()) b.nextInS = (int32_t)holdoffS();
     }
     return b;

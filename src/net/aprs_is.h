@@ -18,6 +18,7 @@ struct AprsIsStatus {
     uint32_t connectedForS;
 };
 
+// The client starts the first time aprsIsLoop() sees APRS-IS enabled.
 void aprsIsBegin();
 // Call from the loop task: tracks config/Wi-Fi changes, hands received lines
 // to the router.

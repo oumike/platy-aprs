@@ -115,7 +115,8 @@ void stationDbUpdate(const aprs::Packet &p, const char *path, const char *raw, b
     if (!s_st) return;
     // Messages, acks, queries and telemetry carry nothing for the station list
     // apart from "heard"; record them so the list reflects activity.
-    const bool isObj = p.type == aprs::Type::Object || p.type == aprs::Type::Item;
+    // Objects carrying weather are typed Weather but still belong under their own name.
+    const bool isObj = p.type == aprs::Type::Object || p.type == aprs::Type::Item || !p.objectName.empty();
     const std::string &key = isObj ? p.objectName : p.source;
     if (key.empty()) return;
 

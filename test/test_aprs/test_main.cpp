@@ -75,6 +75,29 @@ static void test_message_with_id_and_ack() {
     TEST_ASSERT_EQUAL_STRING("Hi", p.text.c_str());
 }
 
+static void test_message_line_endings_and_ack_lookalikes() {
+    aprs::Packet p;
+    TEST_ASSERT_TRUE(aprs::parse("N0CALL", "APRS", ":KD9ABC-7 :Hello{42\r\n", p));
+    TEST_ASSERT_EQUAL_STRING("42", p.msgId.c_str());
+    TEST_ASSERT_EQUAL_STRING("Hello", p.text.c_str());
+
+    TEST_ASSERT_TRUE(aprs::parse("KD9ABC-7", "APRS", ":N0CALL   :ack42\r", p));
+    TEST_ASSERT_TRUE(p.isAck);
+    TEST_ASSERT_EQUAL_STRING("42", p.msgId.c_str());
+
+    TEST_ASSERT_TRUE(aprs::parse("KD9ABC-7", "APRS", ":N0CALL   :rej7}AB ", p));
+    TEST_ASSERT_TRUE(p.isRej);
+    TEST_ASSERT_EQUAL_STRING("7", p.msgId.c_str());
+
+    for (const char *text : {"acknowledged", "ack ok", "ack"}) {
+        TEST_ASSERT_TRUE(aprs::parse("KD9ABC-7", "APRS", std::string(":N0CALL   :") + text, p));
+        TEST_ASSERT_FALSE(p.isAck);
+        TEST_ASSERT_FALSE(p.isRej);
+        TEST_ASSERT_EQUAL_STRING(text, p.text.c_str());
+        TEST_ASSERT_TRUE(p.msgId.empty());
+    }
+}
+
 static void test_status_object_item_weather() {
     aprs::Packet p;
     TEST_ASSERT_TRUE(aprs::parse("N0CALL", "APRS", ">On the air", p));
@@ -123,6 +146,7 @@ int main() {
     RUN_TEST(test_compressed_position);
     RUN_TEST(test_mic_e);
     RUN_TEST(test_message_with_id_and_ack);
+    RUN_TEST(test_message_line_endings_and_ack_lookalikes);
     RUN_TEST(test_status_object_item_weather);
     RUN_TEST(test_third_party);
     RUN_TEST(test_garbage_does_not_crash);

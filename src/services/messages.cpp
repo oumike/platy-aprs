@@ -19,6 +19,13 @@ namespace {
 
 constexpr size_t kCap = 150;
 constexpr const char *kFile = "/platy/messages.json";
+constexpr const char *kTmpFile = "/platy/messages.json.tmp";
+constexpr const char *kBadFile = "/platy/messages.json.bad";
+// Saves wait for a quiet spell so a burst of changes is one write.
+constexpr uint32_t kSaveQuietMs = 5000;
+constexpr uint32_t kSaveMaxDelayMs = 30000;
+constexpr uint32_t kSaveRetryMs = 60000;
+constexpr uint32_t kLoadRetryMs = 5000;
 constexpr uint8_t kMaxTries = 5;
 constexpr uint32_t kRetryS[kMaxTries] = {30, 60, 120, 240, 240};   // wait after try n
 
@@ -28,7 +35,11 @@ uint32_t s_nextSeq = 1;
 uint32_t s_nextId;
 bool s_dirty;
 bool s_loaded = false;   // the stored conversations have been read (or there were none)
-uint32_t s_dirtyMs;
+uint8_t s_badReads;
+uint32_t s_loadTriedMs;
+uint32_t s_firstChangeMs, s_lastChangeMs;
+bool s_saveFailed;
+uint32_t s_saveFailedMs;
 void (*s_hook)(const ChatMsg &) = nullptr;
 
 ChatMsg &at(size_t i) { return s_msgs[(s_head + kCap - s_count + i) % kCap]; }
@@ -38,9 +49,12 @@ time_t nowEpoch() {
     return t > 1700000000 ? t : 0;
 }
 
+// Something worth saving changed.
 void changed() {
     g_msgGen++;
-    if (!s_dirty) s_dirtyMs = millis();
+    const uint32_t now = millis();
+    if (!s_dirty) s_firstChangeMs = now;
+    s_lastChangeMs = now;
     s_dirty = true;
 }
 
@@ -106,26 +120,53 @@ void save() {
             if (m.relay[0]) o["relay"] = m.relay;
         }
     }
-    File f = sdFs().open(kFile, FILE_WRITE);
-    if (!f) return;
-    serializeJson(doc, f);
-    f.close();
+    // Written beside the old file and swapped in, so a pulled card or a power
+    // cut never leaves a half-written history behind.
+    fs::FS &fs = sdFs();
+    File f = fs.open(kTmpFile, FILE_WRITE);
+    const size_t want = measureJson(doc);
+    const size_t wrote = f ? serializeJson(doc, f) : 0;
+    if (f) f.close();
+    if (wrote != want || (fs.exists(kFile) && !fs.remove(kFile)) || !fs.rename(kTmpFile, kFile)) {
+        Serial.printf("[msg] saving %s failed, retrying in %lus\n", kFile, (unsigned long)(kSaveRetryMs / 1000));
+        if (wrote != want) fs.remove(kTmpFile);
+        s_dirty = true;
+        s_saveFailed = true;
+        s_saveFailedMs = millis();
+        return;
+    }
+    s_saveFailed = false;
 }
 
-void load() {
-    if (!sdMounted()) return;
-    s_loaded = true;
-    if (!sdFs().exists(kFile)) return;
-    File f = sdFs().open(kFile, FILE_READ);
-    if (!f) return;
+// Reads the stored conversations into the ring, ahead of anything that arrived
+// before the card was readable. False when it should be tried again later.
+bool load() {
+    if (!sdMounted()) return false;
+    fs::FS &fs = sdFs();
+    // A save that lost power between removing the old file and renaming the new one.
+    if (!fs.exists(kFile) && fs.exists(kTmpFile)) fs.rename(kTmpFile, kFile);
+    if (!fs.exists(kFile)) return true;
+    File f = fs.open(kFile, FILE_READ);
+    if (!f) return false;
     JsonDocument doc;
     const DeserializationError e = deserializeJson(doc, f);
     f.close();
     if (e) {
-        Serial.printf("[msg] %s unreadable: %s\n", kFile, e.c_str());
-        return;
+        if (++s_badReads < 3) {
+            Serial.printf("[msg] %s unreadable (%s), trying again\n", kFile, e.c_str());
+            return false;
+        }
+        // Keep it for recovery rather than overwrite it with the next save.
+        fs.remove(kBadFile);
+        fs.rename(kFile, kBadFile);
+        Serial.printf("[msg] %s unreadable (%s), moved to %s\n", kFile, e.c_str(), kBadFile);
+        return true;
     }
-    if (doc["nextId"].is<uint32_t>()) s_nextId = doc["nextId"];
+    if (doc["nextId"].is<uint32_t>()) s_nextId = std::max(s_nextId, doc["nextId"].as<uint32_t>());
+    std::vector<ChatMsg> live;
+    live.reserve(s_count);
+    for (size_t i = 0; i < s_count; i++) live.push_back(at(i));
+    s_head = s_count = 0;
     for (JsonObjectConst o : doc["messages"].as<JsonArrayConst>()) {
         ChatMsg &m = append();
         strlcpy(m.peer, o["peer"] | "", sizeof(m.peer));
@@ -141,7 +182,15 @@ void load() {
         strlcpy(m.relay, o["relay"] | "", sizeof(m.relay));
         m.uptimeS = 0;
     }
-    Serial.printf("[msg] loaded %u messages\n", (unsigned)s_count);
+    const size_t stored = s_count;
+    for (const ChatMsg &l : live) {
+        ChatMsg &m = append();
+        const uint32_t seq = m.seq;
+        m = l;
+        m.seq = seq;
+    }
+    Serial.printf("[msg] loaded %u messages\n", (unsigned)stored);
+    return true;
 }
 
 }  // namespace
@@ -169,7 +218,8 @@ void messagesBegin() {
     s_msgs = (ChatMsg *)heap_caps_calloc(kCap, sizeof(ChatMsg), MALLOC_CAP_SPIRAM);
     if (!s_msgs) s_msgs = (ChatMsg *)calloc(kCap, sizeof(ChatMsg));
     s_nextId = 1 + esp_random() % 500;
-    load();
+    s_loadTriedMs = millis();
+    s_loaded = load();
     s_dirty = false;
 }
 
@@ -272,12 +322,15 @@ void messagesLoop() {
     if (!s_msgs) return;
     // A card that mounted after boot: read what it holds, then write back
     // anything that arrived in the meantime.
-    if (!s_loaded && sdMounted()) {
-        load();
-        g_msgGen++;
-        if (s_dirty) save();
-    }
     const uint32_t nowMs = millis();
+    if (!s_loaded && sdMounted() && nowMs - s_loadTriedMs >= kLoadRetryMs) {
+        s_loadTriedMs = nowMs;
+        if (load()) {
+            s_loaded = true;
+            g_msgGen++;
+            if (s_dirty) save();
+        }
+    }
     for (size_t i = 0; i < s_count; i++) {
         ChatMsg &m = at(i);
         if (!m.outgoing || m.state != MsgState::Pending || (int32_t)(nowMs - m.nextTryMs) < 0) continue;
@@ -294,13 +347,15 @@ void messagesLoop() {
         if (transmit(m)) {
             m.nextTryMs = nowMs + kRetryS[m.tries] * 1000;
             m.tries++;
-            changed();
+            g_msgGen++;   // shown, but not saved
         } else {
             m.nextTryMs = nowMs + 10000;
         }
         break;   // at most one transmission per loop pass
     }
-    if (s_dirty && nowMs - s_dirtyMs > 3000) save();
+    if (s_dirty && (nowMs - s_lastChangeMs >= kSaveQuietMs || nowMs - s_firstChangeMs >= kSaveMaxDelayMs) &&
+        !(s_saveFailed && nowMs - s_saveFailedMs < kSaveRetryMs))
+        save();
 }
 
 size_t messagesCount() { return s_count; }

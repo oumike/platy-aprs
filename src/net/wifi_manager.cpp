@@ -24,7 +24,13 @@ uint32_t s_staDownSinceMs = 0;
 uint32_t s_staConnectedSinceMs = 0;
 uint32_t s_lastStaAttemptMs = 0;
 bool s_scanHeldSta = false;   // a scan cancelled the connection attempt; retry once it ends
-bool s_mdnsStarted = false;
+String s_mdnsHost;   // the name mDNS answers to; empty = not running
+
+void stopMdns() {
+    if (s_mdnsHost.isEmpty()) return;
+    MDNS.end();
+    s_mdnsHost = "";
+}
 
 bool haveCreds() { return g_config.wifiSsid.length() > 0; }
 
@@ -60,9 +66,12 @@ void onStaUp() {
     s_staConnectedSinceMs = millis();
     Serial.printf("[wifi] connected to '%s', IP %s\n", WiFi.SSID().c_str(),
                   WiFi.localIP().toString().c_str());
-    if (!s_mdnsStarted && MDNS.begin(g_config.hostname.c_str())) {
-        MDNS.addService("http", "tcp", 80);
-        s_mdnsStarted = true;
+    if (s_mdnsHost != g_config.hostname) {   // first connection, or the hostname changed
+        stopMdns();
+        if (MDNS.begin(g_config.hostname.c_str())) {
+            MDNS.addService("http", "tcp", 80);
+            s_mdnsHost = g_config.hostname;
+        }
     }
     configTzTime(g_config.timezone.c_str(), "pool.ntp.org", "time.nist.gov");
 }
@@ -222,10 +231,7 @@ void wifiSetEnabled(bool on) {
     configSave();
     if (!on) {
         stopAp();
-        if (s_mdnsStarted) {
-            MDNS.end();
-            s_mdnsStarted = false;
-        }
+        stopMdns();
         WiFi.disconnect(true, false);
         WiFi.mode(WIFI_OFF);
         s_staWasConnected = false;

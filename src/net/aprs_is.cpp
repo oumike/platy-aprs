@@ -58,7 +58,8 @@ void waitOrChange(uint32_t ms, uint32_t gen) {
     for (uint32_t t = 0; t < ms && want().gen == gen; t += 250) vTaskDelay(pdMS_TO_TICKS(250));
 }
 
-void handleServerLine(const char *l) {
+// Returns true for the server's login response.
+bool handleServerLine(const char *l) {
     if (l[0] == '#') {
         if (strstr(l, "logresp")) {
             const bool ok = strstr(l, " verified") != nullptr;
@@ -71,8 +72,9 @@ void handleServerLine(const char *l) {
                 if (!ok) s_st.lastError = "login not verified (check callsign/passcode)";
             });
             Serial.printf("[is] %s\n", l);
+            return true;
         }
-        return;
+        return false;
     }
     Line q;
     q.len = strnlen(l, kLineMax - 1);
@@ -80,6 +82,7 @@ void handleServerLine(const char *l) {
     q.data[q.len] = 0;
     xQueueSend(s_rxQ, &q, 0);   // dropped when the loop task is behind
     locked([] { s_st.rxLines++; });
+    return false;
 }
 
 void task(void *) {
@@ -125,7 +128,7 @@ void task(void *) {
                     if (ch == '\n' || ch == '\r') {
                         if (n) {
                             buf[n] = 0;
-                            handleServerLine(buf);
+                            if (handleServerLine(buf)) backoffS = 5;   // the server took the login
                             n = 0;
                         }
                     } else if (n < kLineMax - 1) {
@@ -162,15 +165,18 @@ bool callsignSet() { return g_config.callsign.length() && !g_config.callsign.equ
 
 }  // namespace
 
-void aprsIsBegin() {
-    s_mtx = xSemaphoreCreateMutex();
-    s_rxQ = xQueueCreate(16, sizeof(Line));
-    s_txQ = xQueueCreate(8, sizeof(Line));
-    xTaskCreatePinnedToCore(task, "aprsis", 6144, nullptr, 1, nullptr, 0);
-}
+// The client (queues of ~12 KB and a task) only exists once APRS-IS has been
+// turned on; aprsIsLoop() starts it.
+void aprsIsBegin() {}
 
 void aprsIsLoop() {
-    if (!s_mtx) return;
+    if (!s_mtx) {
+        if (!g_config.aprsIsEnabled) return;
+        s_rxQ = xQueueCreate(16, sizeof(Line));
+        s_txQ = xQueueCreate(8, sizeof(Line));
+        s_mtx = xSemaphoreCreateMutex();
+        xTaskCreatePinnedToCore(task, "aprsis", 6144, nullptr, 1, nullptr, 0);
+    }
     if (millis() - s_lastCheckMs >= 1000) {
         s_lastCheckMs = millis();
         Want w;

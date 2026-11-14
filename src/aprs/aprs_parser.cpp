@@ -233,6 +233,24 @@ bool parseMicE(Packet &p, const std::string &dest, const std::string &s) {
     return true;
 }
 
+// Message ids are 1-5 letters or digits.
+bool isMsgId(const std::string &s, bool allowEmpty = false) {
+    if (s.size() > 5 || (s.empty() && !allowEmpty)) return false;
+    for (char c : s)
+        if (!isalnum((unsigned char)c)) return false;
+    return true;
+}
+
+// Splits "ID" or the reply-ack form "ID}AA" and returns the ID, or "" when the
+// text isn't one.
+std::string idOf(const std::string &s) {
+    const size_t brace = s.find('}');
+    std::string id = s.substr(0, brace);
+    if (!isMsgId(id)) return "";
+    if (brace != std::string::npos && !isMsgId(s.substr(brace + 1), true)) return "";
+    return id;
+}
+
 bool parseMessage(Packet &p, const std::string &s) {
     if (s.size() < 11 || s[10] != ':') return false;
     p.type = Type::Message;
@@ -240,25 +258,26 @@ bool parseMessage(Packet &p, const std::string &s) {
     while (!addr.empty() && addr.back() == ' ') addr.pop_back();
     p.addressee = addr;
     std::string body = s.substr(11);
-    if ((body.compare(0, 3, "ack") == 0 || body.compare(0, 3, "rej") == 0) && body.size() > 3 &&
-        body.size() <= 3 + 5 + 4) {
-        const bool ack = body[0] == 'a';
-        std::string id = body.substr(3);
-        // reply-ack form "ackMM}AA": the id being acknowledged is before '}'.
-        const size_t brace = id.find('}');
-        if (brace != std::string::npos) id = id.substr(0, brace);
-        p.isAck = ack;
-        p.isRej = !ack;
-        p.msgId = id;
-        return true;
+    // Many radios end the line with CR/LF or spaces, which must not end up in the id.
+    while (!body.empty() && (unsigned char)body.back() <= ' ') body.pop_back();
+    if (body.compare(0, 3, "ack") == 0 || body.compare(0, 3, "rej") == 0) {
+        // "ackID", or "ackID}AA" (reply-ack), which acknowledges ID. Anything else,
+        // such as "acknowledged", is an ordinary message.
+        const std::string id = idOf(body.substr(3));
+        if (!id.empty()) {
+            p.isAck = body[0] == 'a';
+            p.isRej = !p.isAck;
+            p.msgId = id;
+            return true;
+        }
     }
     const size_t brace = body.rfind('{');
-    if (brace != std::string::npos && body.size() - brace - 1 <= 5 + 3 && body.size() - brace > 1) {
-        std::string id = body.substr(brace + 1);
-        const size_t close = id.find('}');
-        if (close != std::string::npos) id = id.substr(0, close);
-        p.msgId = id;
-        body = body.substr(0, brace);
+    if (brace != std::string::npos) {
+        const std::string id = idOf(body.substr(brace + 1));
+        if (!id.empty()) {
+            p.msgId = id;
+            body = body.substr(0, brace);
+        }
     }
     p.text = body;
     if (p.addressee.compare(0, 3, "BLN") == 0) p.type = Type::Message;
