@@ -6,15 +6,69 @@
 #include <HTTPClient.h>
 #include <Update.h>
 #include <WiFi.h>
+#include <esp_image_format.h>
 #include <esp_ota_ops.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <string.h>
 #include "mbedtls/md.h"
 #include "mbedtls/pk.h"
 #include "mbedtls/sha256.h"
 
+#if defined(DEVICE_M9)
+#define OTA_ASSET_SLUG "m9"
+#elif defined(DEVICE_WIO_TRACKER_L2)
+#define OTA_ASSET_SLUG "wio-tracker-l2"
+#elif defined(DEVICE_TDECK)
+#define OTA_ASSET_SLUG "tdeck-plus"
+#elif defined(DEVICE_MESH_DECK)
+#define OTA_ASSET_SLUG "mesh-deck"
+#elif defined(DEVICE_CROWPANEL_35)
+#define OTA_ASSET_SLUG "crowpanel-35"
+#elif defined(DEVICE_CROWPANEL_50)
+#define OTA_ASSET_SLUG "crowpanel-50"
+#elif defined(DEVICE_TLORA_PAGER)
+#define OTA_ASSET_SLUG "tlora-pager"
+#elif defined(DEVICE_TDECK_PRO)
+#define OTA_ASSET_SLUG "tdeck-pro"
+#elif defined(DEVICE_TANMATSU)
+#define OTA_ASSET_SLUG "tanmatsu"
+#else
+#define OTA_ASSET_SLUG ""
+#endif
+
 namespace {
+
+// Board and release stamp, linked right after esp_app_desc_t (the linker
+// script's custom-description slot). It is inside the signed bytes, so an
+// update is checked against this board and the release it was fetched as
+// before it is made bootable: a validly signed image for another board, or an
+// older release served under a newer tag, is refused. scripts/release.sh
+// checks that every image carries it at this offset.
+struct ImageId {
+    uint32_t magic;
+    char slug[28];
+    char version[32];
+};
+constexpr uint32_t kImageIdMagic = 0x54414C50;   // "PLAT" in the image bytes
+constexpr size_t kImageIdOffset =
+    sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t);
+static_assert(kImageIdOffset == 288, "scripts/release.sh looks for the stamp at byte 288");
+static_assert(sizeof(APP_VERSION) <= sizeof(ImageId::version),
+              "VERSION is too long for the image stamp (31 characters at most)");
+
+__attribute__((used, section(".rodata_custom_desc")))
+const ImageId kImageId = {kImageIdMagic, OTA_ASSET_SLUG, APP_VERSION};
+
+// Read through a laundered pointer so the reads can't be folded into
+// constants: that reference is what keeps --gc-sections from dropping the
+// section, which nothing else refers to.
+const ImageId &ownImageId() {
+    const ImageId *p = &kImageId;
+    asm volatile("" : "+r"(p));
+    return *p;
+}
 
 // Hardcoded on purpose, as in camillia-mt: the update source cannot be
 // repointed from the UI or config. Plain http:// because authenticity comes
@@ -65,22 +119,24 @@ int compareVersions(const char *a, const char *b) {
     }
 }
 
+// HTTP/1.0 so a body can never be chunked: every reader here takes the raw
+// socket, where chunk framing would land in the tag scan, the signature or
+// the flash.
 void beginRequest(HTTPClient &http, WiFiClient &client, const String &url) {
     http.begin(client, url);
+    http.useHTTP10(true);
     http.setTimeout((uint16_t)kTimeoutMs);
     http.addHeader("User-Agent", APP_ID "-ota/" APP_VERSION);
     http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
 }
 
 // Streams the release JSON and stops at "tag_name", which GitHub puts well
-// ahead of the (large, growing) assets array. HTTP/1.0 so the body can never
-// be chunked: the scan reads the raw socket.
+// ahead of the (large, growing) assets array.
 bool fetchLatestTag(String &tag, String &err) {
     WiFiClient client;
     HTTPClient http;
     beginRequest(http, client, String(kBaseUrl) + "/latest");
     http.addHeader("Accept", "application/vnd.github+json");
-    http.useHTTP10(true);
     const int code = http.GET();
     if (code != HTTP_CODE_OK) {
         err = code <= 0 ? "Network error (" + String(code) + ")" : "HTTP " + String(code);
@@ -173,6 +229,33 @@ bool verifySignature(const uint8_t *hash, const uint8_t *sig, size_t sigLen) {
     return rc == 0;
 }
 
+// head = the image's first bytes. Only meaningful once the signature has been
+// verified: before that, nothing in it can be trusted.
+bool checkImageId(const uint8_t *head, size_t len, const String &tag, String &err) {
+    ImageId id;
+    if (len < kImageIdOffset + sizeof(id) || head[0] != ESP_IMAGE_HEADER_MAGIC) {
+        err = "Not an app image";
+        return false;
+    }
+    memcpy(&id, head + kImageIdOffset, sizeof(id));
+    const ImageId &own = ownImageId();
+    if (id.magic != own.magic) {
+        err = "Image has no board stamp";
+        return false;
+    }
+    id.slug[sizeof(id.slug) - 1] = '\0';
+    id.version[sizeof(id.version) - 1] = '\0';
+    if (strcmp(id.slug, own.slug) != 0) {
+        err = String("Image is for another board (") + id.slug + ")";
+        return false;
+    }
+    if (compareVersions(id.version, tag.c_str()) != 0 || compareVersions(own.version, id.version) >= 0) {
+        err = String("Image is ") + id.version + ", expected " + tag;
+        return false;
+    }
+    return true;
+}
+
 // The dual-slot table this project ships: ota_0 at 0x10000, an ota_1 of the
 // same size, no ota_2, and the running app in one of them. Anything else (a
 // third-party installer's layout) gets no update offered: the spare slot may
@@ -250,6 +333,8 @@ bool doInstall(String &err) {
     mbedtls_sha256_starts(&sha, 0);
     WiFiClient &s = http.getStream();
     uint8_t chunk[1024];
+    uint8_t head[kImageIdOffset + sizeof(ImageId)];
+    size_t headLen = 0;
     size_t written = 0;
     uint32_t lastMs = millis();
     bool ok = true;
@@ -271,6 +356,11 @@ bool doInstall(String &err) {
             break;
         }
         mbedtls_sha256_update(&sha, chunk, n);
+        if (headLen < sizeof(head)) {
+            const size_t take = min(sizeof(head) - headLen, (size_t)n);
+            memcpy(head + headLen, chunk, take);
+            headLen += take;
+        }
         written += n;
         lastMs = millis();
         locked([&] { s_st.written = written; });
@@ -289,11 +379,14 @@ bool doInstall(String &err) {
         err = "Signature verification failed";
         ok = false;
     }
+    if (ok && !checkImageId(head, headLen, tag, err)) ok = false;
     if (!ok) {
         Update.abort();
         return false;
     }
-    if (!Update.end() || !Update.isFinished()) {
+    // Without a Content-Length the slot size stood in for the image size, so
+    // the end has to be accepted short of it.
+    if (!Update.end(len <= 0) || !Update.isFinished()) {
         err = "Update.end failed (" + String(Update.getError()) + ")";
         return false;
     }
@@ -334,29 +427,7 @@ bool start(bool install) {
 
 }  // namespace
 
-const char *otaAssetSlug() {
-#if defined(DEVICE_M9)
-    return "m9";
-#elif defined(DEVICE_WIO_TRACKER_L2)
-    return "wio-tracker-l2";
-#elif defined(DEVICE_TDECK)
-    return "tdeck-plus";
-#elif defined(DEVICE_MESH_DECK)
-    return "mesh-deck";
-#elif defined(DEVICE_CROWPANEL_35)
-    return "crowpanel-35";
-#elif defined(DEVICE_CROWPANEL_50)
-    return "crowpanel-50";
-#elif defined(DEVICE_TLORA_PAGER)
-    return "tlora-pager";
-#elif defined(DEVICE_TDECK_PRO)
-    return "tdeck-pro";
-#elif defined(DEVICE_TANMATSU)
-    return "tanmatsu";
-#else
-    return "";
-#endif
-}
+const char *otaAssetSlug() { return OTA_ASSET_SLUG; }
 
 const char *otaStateName(OtaState s) {
     switch (s) {

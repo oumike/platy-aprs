@@ -9,7 +9,10 @@
 //   {base}/<tag>/...-ota.bin.sig                   detached ECDSA P-256 signature
 // The image is hashed as it streams and the signature checked against the
 // public key baked into the firmware (ota_signing_pubkey.h) before the new
-// slot is made bootable, which is what makes the TLS-free download safe.
+// slot is made bootable, which is what makes the TLS-free download safe. The
+// signed image must also carry this board's stamp and the fetched release's
+// version (an ImageId right after esp_app_desc_t), so a signed image for
+// another board, or an older release, is never installed.
 //
 // Checks and installs run on a worker task; the UI and web poll otaStatus().
 // otaLoop() checks 20 s after joining Wi-Fi and then daily, and installs on its

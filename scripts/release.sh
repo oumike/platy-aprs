@@ -239,9 +239,17 @@ merge_assets() {
     install -m 0755 scripts/flash.sh dist/flash.sh
 }
 
+# A NUL-padded string field of the image stamp (ImageId in
+# src/services/ota.cpp): file, offset, length.
+stamp_field() {
+    dd if="$1" bs=1 skip="$2" count="$3" 2>/dev/null | LC_ALL=C tr '\0' '\n' | head -n 1
+}
+
 verify_assets() {
-    local tag="$1" env_name out asset
+    local tag="$1" env_name out asset version
     shift
+    # The version the images were built as (VERSION is rewritten for the build).
+    version="$(tr -d '[:space:]' < VERSION)"
     echo "Verifying release assets..."
     for env_name in "$@"; do
         out="dist/platy-aprs-$(env_out_name "$env_name")-$tag"
@@ -253,6 +261,13 @@ verify_assets() {
         done
         if ! cmp -s ".pio/build/$env_name/firmware.bin" "$out-ota.bin"; then
             echo "Error: $out-ota.bin does not match $env_name/firmware.bin" >&2
+            return 1
+        fi
+        # Devices refuse an update whose stamp names another board or release.
+        if [[ "$(stamp_field "$out-ota.bin" 288 4)" != "PLAT" \
+              || "$(stamp_field "$out-ota.bin" 292 28)" != "$(env_out_name "$env_name")" \
+              || "$(stamp_field "$out-ota.bin" 320 32)" != "$version" ]]; then
+            echo "Error: $out-ota.bin is not stamped $(env_out_name "$env_name") $version at byte 288" >&2
             return 1
         fi
         if [[ "$SIGN_ASSETS" != true ]]; then
