@@ -33,6 +33,8 @@ struct BleStatus {
     uint16_t mtu;
     uint32_t rxFrames, txFrames;
     uint32_t nextAttemptInS;   // when Waiting
+    uint32_t rxBytes;          // raw notification bytes from the TNC
+    uint32_t rxDropped;        // KISS frames that were not passed on
 };
 
 class BleKissTransport : public PacketTransport {

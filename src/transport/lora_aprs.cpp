@@ -47,11 +47,16 @@ constexpr uint8_t kSyncWord = 0x12;      // LoRa "private" sync word, used by Lo
 constexpr uint16_t kPreamble = 8;
 constexpr uint32_t kTxTimeoutMs = 20000;
 constexpr uint32_t kBusyHoldMs = 4000;   // max wait for an incoming packet before we transmit anyway
+constexpr uint32_t kRetryMinMs = 5000;   // after a radio failure, restart it with backoff
+constexpr uint32_t kRetryMaxMs = 300000;
+constexpr size_t kMaxPayload = 255;      // LoRa packet length limit
 
 Radio *s_radio = nullptr;
 volatile bool s_irq = false;
 bool s_wantReconfig = false;
 bool s_active = false;
+uint32_t s_retryDelayMs = 0;   // 0 = no failure since the last good start
+uint32_t s_retryAtMs = 0;
 
 LoraStatus s_status{LoraState::Off, "", 0, 0, 0, 0, 0, 0, 0};
 uint32_t s_txStartMs = 0;
@@ -75,7 +80,9 @@ void fail(const char *what, int code) {
     snprintf(buf, sizeof(buf), "%s (%d)", what, code);
     s_status.lastError = buf;
     s_status.state = LoraState::Failed;
-    Serial.printf("[lora] %s\n", buf);
+    s_retryDelayMs = s_retryDelayMs ? min(s_retryDelayMs * 2, kRetryMaxMs) : kRetryMinMs;
+    s_retryAtMs = millis() + s_retryDelayMs;
+    Serial.printf("[lora] %s; restarting in %lus\n", buf, (unsigned long)(s_retryDelayMs / 1000));
 }
 
 int armRx() {
@@ -155,31 +162,35 @@ bool startRadio() {
     s_status.lastError = "";
     s_status.freqMhz = c.loraFreqMhz;
     if (armRx() != RADIOLIB_ERR_NONE) return false;
+    s_retryDelayMs = 0;
     Serial.printf("[lora] ready %.3f MHz SF%u BW%.1f CR4/%u %d dBm\n", c.loraFreqMhz, c.loraSf,
                   c.loraBwKhz, c.loraCr, c.loraPowerDbm);
     return true;
 }
 
+// readPacket() reads one received packet into buf and returns nullptr, or
+// returns why the packet was dropped.
 #if LORA_CHIP_LR1110
-// Reads one packet. The LR11x0 RX buffer is a 256-byte ring whose start offset
-// creeps forward with every packet; RadioLib's readData() does not handle the
-// wrap, so read the two halves ourselves.
-bool readPacket(uint8_t *buf, size_t cap, size_t &len) {
+// The LR11x0 RX buffer is a 256-byte ring whose start offset creeps forward
+// with every packet; RadioLib's readData() does not handle the wrap, so read
+// the two halves ourselves.
+const char *readPacket(uint8_t *buf, size_t cap, size_t &len) {
     uint8_t offset = 0;
     len = s_radio->getPacketLength(true, &offset);
     const uint32_t irq = s_radio->getIrqFlags();
     const bool crcBad = (irq & RADIOLIB_LR11X0_IRQ_CRC_ERR) ||
                         ((irq & RADIOLIB_LR11X0_IRQ_HEADER_ERR) &&
                          !(irq & RADIOLIB_LR11X0_IRQ_SYNC_WORD_HEADER_VALID));
-    bool ok = len > 0 && len <= cap && !crcBad;
-    if (ok) {
+    const char *why = crcBad ? "CRC error" : (len == 0 || len > cap) ? "bad length" : nullptr;
+    if (!why) {
         const size_t first = (offset + len > 256) ? (256 - offset) : len;
-        ok = s_radio->readBuffer8(buf, first, offset) == RADIOLIB_ERR_NONE;
+        bool ok = s_radio->readBuffer8(buf, first, offset) == RADIOLIB_ERR_NONE;
         if (ok && first < len) ok = s_radio->readBuffer8(buf + first, len - first, 0) == RADIOLIB_ERR_NONE;
+        if (!ok) why = "buffer read failed";
     }
     s_radio->clearRxBuffer();
     s_radio->clearIrqFlags(RADIOLIB_LR11X0_IRQ_ALL);
-    return ok;
+    return why;
 }
 
 bool rxInProgress() {
@@ -189,26 +200,28 @@ bool rxInProgress() {
 
 void clearIrqs() { s_radio->clearIrqFlags(RADIOLIB_LR11X0_IRQ_ALL); }
 #elif LORA_CHIP_TANMATSU
-bool readPacket(uint8_t *buf, size_t cap, size_t &len) {
+const char *readPacket(uint8_t *buf, size_t cap, size_t &len) {
     len = s_radio->getPacketLength(true);
     if (len == 0 || len > cap) {
         s_radio->readData(buf, 0);   // drop it
-        return false;
+        return "bad length";
     }
-    return s_radio->readData(buf, len) == RADIOLIB_ERR_NONE;   // the C6 checked the CRC
+    // The C6 checked the CRC.
+    return s_radio->readData(buf, len) == RADIOLIB_ERR_NONE ? nullptr : "read failed";
 }
 
 // The C6 does not report a packet until it is complete.
 bool rxInProgress() { return false; }
 void clearIrqs() {}
 #else
-bool readPacket(uint8_t *buf, size_t cap, size_t &len) {
+const char *readPacket(uint8_t *buf, size_t cap, size_t &len) {
     len = s_radio->getPacketLength(true);
     if (len == 0 || len > cap) {
         s_radio->clearIrqFlags(RADIOLIB_SX126X_IRQ_ALL);
-        return false;
+        return "bad length";
     }
-    return s_radio->readData(buf, len) == RADIOLIB_ERR_NONE;   // checks CRC, clears IRQs
+    const int st = s_radio->readData(buf, len);   // checks CRC, clears IRQs
+    return st == RADIOLIB_ERR_NONE ? nullptr : st == RADIOLIB_ERR_CRC_MISMATCH ? "CRC error" : "read failed";
 }
 
 bool rxInProgress() {
@@ -222,15 +235,17 @@ void clearIrqs() { s_radio->clearIrqFlags(RADIOLIB_SX126X_IRQ_ALL); }
 void handleRx() {
     uint8_t buf[256];
     size_t len = 0;
-    if (!readPacket(buf, sizeof(buf), len)) {
+    const char *why = readPacket(buf, sizeof(buf), len);
+    const float rssi = s_radio->getRSSI(), snr = s_radio->getSNR();
+    if (why) {
         s_status.rxBad++;
+        Serial.printf("[lora] rx dropped: %s (%u bytes, rssi %.0f snr %.1f)\n", why, (unsigned)len, rssi, snr);
         // A corrupted packet can leave the receiver shifted until it has been
         // through standby (seen in MeshCore and camillia-mt).
         s_radio->standby();
         armRx();
         return;
     }
-    const float rssi = s_radio->getRSSI(), snr = s_radio->getSNR();
     armRx();
 
     std::string tnc2;
@@ -241,8 +256,16 @@ void handleRx() {
         return;
     }
     const std::vector<uint8_t> bin = ax25::encode(f);
+    if (bin.empty() || bin.size() > sizeof(RxFrame::data)) {
+        s_status.rxBad++;
+        Serial.printf("[lora] rx frame does not fit (%u bytes AX.25)\n", (unsigned)bin.size());
+        return;
+    }
     const int next = (s_rxHead + 1) % kRxQ;
-    if (bin.empty() || bin.size() > sizeof(RxFrame::data) || next == s_rxTail) return;
+    if (next == s_rxTail) {
+        Serial.printf("[lora] rx queue full, dropped: %s\n", tnc2.c_str());
+        return;
+    }
     s_rxq[s_rxHead].len = (uint16_t)bin.size();
     memcpy(s_rxq[s_rxHead].data, bin.data(), bin.size());
     s_rxHead = next;
@@ -317,8 +340,13 @@ void LoraAprsTransport::reconfigure() { s_wantReconfig = true; }
 void LoraAprsTransport::loop() {
     if (s_wantReconfig) {
         s_wantReconfig = false;
+        s_retryDelayMs = 0;
         stopRadio();
         if (g_config.rfLink == RfLink::Lora) startRadio();
+    } else if (s_status.state == LoraState::Failed && g_config.rfLink == RfLink::Lora &&
+               (int32_t)(millis() - s_retryAtMs) >= 0) {
+        stopRadio();
+        startRadio();
     }
     if (!s_active || s_status.state == LoraState::Failed) return;
 
@@ -354,7 +382,7 @@ bool LoraAprsTransport::sendAx25(const uint8_t *data, size_t len) {
     if (!ax25::decode(data, len, f)) return false;
     const std::string pkt = lora_frame::encode(ax25::toTnc2(f));
     const int next = (s_txHead + 1) % kTxQ;
-    if (pkt.size() > sizeof(TxLine::data) || next == s_txTail) return false;
+    if (pkt.size() > kMaxPayload || next == s_txTail) return false;
     s_txq[s_txHead].len = (uint16_t)pkt.size();
     memcpy(s_txq[s_txHead].data, pkt.data(), pkt.size());
     s_txHead = next;

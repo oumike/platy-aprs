@@ -32,6 +32,15 @@ uint32_t s_scanSeconds = 8;
 BleStatus s_status{BleState::Off, false, "", "", "", 0, 0, 0, 0};
 std::vector<BleScanResult> s_results;
 
+// The TNC settings as of the last command. The main loop may reassign
+// g_config's Strings at any time, so it copies them here (publishConfig())
+// and the task never reads g_config itself.
+struct TncConfig {
+    String addr, name, svc, wr, nt;
+    uint8_t addrType;
+    bool autoConnect, rfLink;
+} s_published;   // guarded by s_mtx
+
 // Task-private state
 NimBLEClient *s_client;
 NimBLERemoteCharacteristic *s_writeChr;
@@ -41,8 +50,10 @@ uint32_t s_backoffS = kBackoffMinS;
 uint32_t s_nextAttemptMs;
 String s_addr, s_svcUuid, s_wrUuid, s_ntUuid, s_name;
 uint8_t s_addrType;
+bool s_autoConnect, s_rfLink;
 String s_forgetAddr;          // guarded by s_mtx; empty = all bonds
 uint8_t s_forgetAddrType;
+volatile bool s_rxSeen;       // the TNC has sent something since the last connect
 
 template <typename F>
 void withLock(F fn) {
@@ -55,13 +66,38 @@ void withLock(F fn) {
     xSemaphoreGive(s_mtx);
 }
 
+// Runs on the NimBLE host task, fed by onNotify().
 kiss::Decoder s_decoder([](uint8_t, uint8_t cmd, const uint8_t *data, size_t len) {
-    if (cmd != kiss::CMD_DATA || len < 16 || len > sizeof(RxFrame::data)) return;
-    RxFrame f;
-    f.len = len;
-    memcpy(f.data, data, len);
-    if (xQueueSend(s_rxQ, &f, 0) == pdTRUE) withLock([] { s_status.rxFrames++; });
+    const char *why = cmd != kiss::CMD_DATA        ? "not a data frame"
+                      : len < 16                    ? "too short"
+                      : len > sizeof(RxFrame::data) ? "too long"
+                                                    : nullptr;
+    if (!why) {
+        RxFrame f;
+        f.len = len;
+        memcpy(f.data, data, len);
+        if (xQueueSend(s_rxQ, &f, 0) == pdTRUE) {
+            withLock([] { s_status.rxFrames++; });
+            return;
+        }
+        why = "receive queue full";
+    }
+    withLock([] { s_status.rxDropped++; });
+    Serial.printf("[ble] rx KISS frame dropped, %s (type %u, %u bytes)\n", why, cmd, (unsigned)len);
 });
+
+void onNotify(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
+    withLock([&] { s_status.rxBytes += n; });
+    if (!s_rxSeen) {
+        // Proof the TNC is sending at all; KISS data starts "c0 00".
+        s_rxSeen = true;
+        char hex[3 * 8 + 1] = "";
+        for (size_t i = 0; i < n && i < 8; i++) snprintf(hex + 3 * i, 4, " %02x", d[i]);
+        Serial.printf("[ble] first data from TNC since connect: %u bytes:%s%s\n", (unsigned)n, hex,
+                      n > 8 ? " ..." : "");
+    }
+    s_decoder.feed(d, n);
+}
 
 void setState(BleState st, const String &err = String()) {
     withLock([&] {
@@ -114,17 +150,27 @@ class ClientCb : public NimBLEClientCallbacks {
     }
 } s_clientCb;
 
-bool bleIsRfLink() { return g_config.rfLink == RfLink::Ble; }
+// Main loop: hands the current TNC settings to the task.
+void publishConfig() {
+    TncConfig c{g_config.tncAddress,    g_config.tncName,        g_config.tncServiceUuid,
+                g_config.tncWriteUuid,  g_config.tncNotifyUuid,  g_config.tncAddressType,
+                g_config.tncAutoConnect, g_config.rfLink == RfLink::Ble};
+    withLock([&] { s_published = c; });
+}
 
 void loadConfig() {
-    s_addr = g_config.tncAddress;
+    TncConfig c;
+    withLock([&] { c = s_published; });
+    s_addr = c.addr;
     s_addr.trim();
     s_addr.toLowerCase();
-    s_addrType = g_config.tncAddressType;
-    s_name = g_config.tncName;
-    s_svcUuid = g_config.tncServiceUuid;
-    s_wrUuid = g_config.tncWriteUuid;
-    s_ntUuid = g_config.tncNotifyUuid;
+    s_addrType = c.addrType;
+    s_name = c.name;
+    s_svcUuid = c.svc;
+    s_wrUuid = c.wr;
+    s_ntUuid = c.nt;
+    s_autoConnect = c.autoConnect;
+    s_rfLink = c.rfLink;
     withLock([&] {
         s_status.peerAddress = s_addr;
         s_status.peerName = s_name;
@@ -167,10 +213,14 @@ void tryConnect() {
         return;
     }
     s_decoder.reset();
+    s_rxSeen = false;
     const bool useNotify = nt->canNotify();
-    if (!nt->subscribe(useNotify, [](NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
-            s_decoder.feed(d, n);
-        })) {
+    // Without a CCCD, subscribe() "succeeds" without telling the TNC anything.
+    const bool hasCccd = nt->getDescriptor(NimBLEUUID((uint16_t)0x2902)) != nullptr;
+    Serial.printf("[ble] notify char props: notify=%d indicate=%d cccd=%d\n", useNotify, nt->canIndicate(),
+                  hasCccd);
+    if (!hasCccd) Serial.println("[ble] notify characteristic has no CCCD; relying on the TNC to send anyway");
+    if (!nt->subscribe(useNotify, onNotify)) {
         s_client->disconnect();
         scheduleRetry("subscribe failed");
         return;
@@ -189,7 +239,10 @@ void tryConnect() {
 void sendPending() {
     RxFrame f;
     while (xQueueReceive(s_txQ, &f, 0) == pdTRUE) {
-        if (!linkUp()) continue;
+        if (!linkUp()) {
+            Serial.printf("[ble] tx %u bytes dropped: link down\n", (unsigned)f.len);
+            continue;
+        }
         auto enc = kiss::encodeData(f.data, f.len, 0);
         const size_t chunk = max<int>(20, (int)s_client->getMTU() - 3);
         bool ok = true;
@@ -203,7 +256,7 @@ void sendPending() {
 
 void task(void *) {
     loadConfig();
-    s_wantConnected = g_config.tncAutoConnect && s_addr.length() && bleIsRfLink();
+    s_wantConnected = s_autoConnect && s_addr.length() && s_rfLink;
     s_nextAttemptMs = millis() + 1000;
     setState(s_addr.length() ? (s_wantConnected ? BleState::Waiting : BleState::Idle) : BleState::Off);
 
@@ -222,8 +275,8 @@ void task(void *) {
             loadConfig();
             if (cmds & CMD_DISCONNECT) s_wantConnected = false;
             else if (cmds & CMD_CONNECT) s_wantConnected = s_addr.length() > 0;
-            else s_wantConnected = s_addr.length() && (g_config.tncAutoConnect || linkUp());
-            if (!bleIsRfLink()) s_wantConnected = false;   // the LoRa radio is the RF link
+            else s_wantConnected = s_addr.length() && (s_autoConnect || linkUp());
+            if (!s_rfLink) s_wantConnected = false;   // the LoRa radio is the RF link
 
             const bool targetChanged = prevAddr != s_addr || prevSvc != s_svcUuid + s_wrUuid + s_ntUuid;
             if (linkUp() && (!s_wantConnected || targetChanged)) dropLink();
@@ -272,7 +325,7 @@ void task(void *) {
         if (s_writeChr && !(s_client && s_client->isConnected())) {
             s_writeChr = nullptr;
             // Without "Reconnect automatically" a dropped link stays down until Connect.
-            if (s_wantConnected && g_config.tncAutoConnect) scheduleRetry("link lost");
+            if (s_wantConnected && s_autoConnect) scheduleRetry("link lost");
             else {
                 s_wantConnected = false;
                 setState(BleState::Idle);
@@ -319,6 +372,7 @@ void BleKissTransport::begin() {
     NimBLEDevice::setSecurityAuth(true, false, true);   // just-works bonding when the peer asks
     NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
     NimBLEDevice::setMTU(247);
+    publishConfig();
     xTaskCreatePinnedToCore(task, "ble_kiss", 6144, nullptr, 2, &s_task, 0);
 }
 
@@ -354,9 +408,20 @@ std::vector<BleScanResult> BleKissTransport::scanResults() {
     return r;
 }
 
-void BleKissTransport::reconfigure() { post(CMD_RECONFIGURE); }
-void BleKissTransport::connectNow() { post(CMD_CONNECT); }
-void BleKissTransport::disconnect() { post(CMD_DISCONNECT); }
+void BleKissTransport::reconfigure() {
+    publishConfig();
+    post(CMD_RECONFIGURE);
+}
+
+void BleKissTransport::connectNow() {
+    publishConfig();
+    post(CMD_CONNECT);
+}
+
+void BleKissTransport::disconnect() {
+    publishConfig();
+    post(CMD_DISCONNECT);
+}
 
 std::vector<BleBond> BleKissTransport::bonds() {
     std::vector<BleBond> r;
