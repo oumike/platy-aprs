@@ -28,10 +28,99 @@
 #include <ArduinoJson.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <errno.h>
+#include <lwip/sockets.h>
+#include <string.h>
 
 namespace {
 
-WebServer s_server(80);
+// Requests are served on the loop task, which also runs LoRa, the UI and the
+// display, so no client may hold it for long. The stock server can:
+// - WiFiClient::write waits up to 10 s for every chunk a client doesn't take,
+//   so a phone that slept or left Wi-Fi mid-page froze the device. Here a
+//   response is cut off once the client has taken nothing for kSendStallMs.
+// - Parsing blocks for every byte still missing (1 s each, 5 s on Arduino 3),
+//   so a client that sent part of a request held the loop for as long as it
+//   kept trickling. Here a request is parsed only once its header is in, and
+//   anything that doesn't start like HTTP (a TLS hello, a probe) is dropped
+//   unread.
+class PlatyWebServer : public WebServer {
+public:
+    using WebServer::WebServer;
+
+    void handleClient() override {
+        if (_currentStatus == HC_NONE) {
+            _currentClient = _server.accept();
+            if (!_currentClient) {
+                if (_nullDelay) delay(1);
+                return;
+            }
+            _currentStatus = HC_WAIT_READ;
+            _statusChange = millis();
+        }
+        if (_currentStatus == HC_WAIT_READ) {
+            const Request r = requestState();
+            if (r == Request::Waiting && millis() - _statusChange <= HTTP_MAX_DATA_WAIT) return;
+            if (r != Request::Ready) _currentClient.stop();   // the base sees it gone and resets
+        }
+        WebServer::handleClient();
+    }
+
+protected:
+    size_t _currentClientWrite(const char *b, size_t l) override { return writeBounded(b, l); }
+    size_t _currentClientWrite_P(PGM_P b, size_t l) override { return writeBounded(b, l); }
+
+private:
+    static constexpr uint32_t kSendStallMs = 2000;
+    static constexpr uint32_t kSplitHeaderMs = 250;
+    enum class Request { Waiting, Ready, Bad };
+
+    Request requestState() {
+        const int fd = _currentClient.fd();
+        if (fd < 0) return Request::Ready;   // already gone; the base cleans up
+        // lwIP peeks at most one segment, so this sees only the first.
+        char buf[1460];
+        const int n = lwip_recv(fd, buf, sizeof(buf), MSG_PEEK | MSG_DONTWAIT);
+        if (n < 0) return errno == EAGAIN ? Request::Waiting : Request::Bad;
+        if (n == 0 || buf[0] < 'A' || buf[0] > 'Z') return Request::Bad;   // closed, or not HTTP
+        if (memmem(buf, n, "\r\n\r\n", 4)) return Request::Ready;
+        // A header longer than a segment: give the rest a moment to arrive.
+        return millis() - _statusChange >= kSplitHeaderMs ? Request::Ready : Request::Waiting;
+    }
+
+    size_t writeBounded(const char *data, size_t len) {
+        const int fd = _currentClient.fd();
+        size_t sent = 0;
+        uint32_t lastProgress = millis();
+        while (fd >= 0 && sent < len) {
+            const int n = lwip_send(fd, data + sent, len - sent, MSG_DONTWAIT);
+            if (n > 0) {
+                sent += n;
+                lastProgress = millis();
+                continue;
+            }
+            if (n < 0 && errno != EAGAIN) break;   // reset or closed
+            const uint32_t waited = millis() - lastProgress;
+            if (waited >= kSendStallMs) break;
+            const uint32_t left = kSendStallMs - waited;
+            fd_set wr;
+            FD_ZERO(&wr);
+            FD_SET(fd, &wr);
+            timeval tv;
+            tv.tv_sec = left / 1000;
+            tv.tv_usec = (left % 1000) * 1000;
+            ::select(fd + 1, nullptr, &wr, nullptr, &tv);
+        }
+        if (fd >= 0 && sent < len) {
+            Serial.printf("[web] response cut off, client gone or stalled (%u of %u bytes)\n",
+                          (unsigned)sent, (unsigned)len);
+            _currentClient.stop();
+        }
+        return sent;
+    }
+};
+
+PlatyWebServer s_server(80);
 bool s_pendingWifiApply = false;
 uint32_t s_rebootAtMs = 0;
 bool s_factoryReset = false;
@@ -673,7 +762,14 @@ void handleLogDownload() {
         return;
     }
     s_server.sendHeader("Content-Disposition", "attachment; filename=\"" + name + "\"");
-    s_server.streamFile(f, "text/plain");
+    s_server.setContentLength(f.size());
+    s_server.send(200, "text/plain", "");
+    // Not streamFile(): it writes around PlatyWebServer's stall check.
+    uint8_t buf[1024];
+    size_t n;
+    while (s_server.client().connected() && (n = f.read(buf, sizeof(buf))) > 0) {
+        s_server.sendContent((const char *)buf, n);
+    }
     f.close();
 }
 
