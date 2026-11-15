@@ -38,6 +38,11 @@ const char *accentLabel(uint32_t rgb);      // preset name, or "Custom"
 // Blink timeout choices in seconds; 0 = never stop while messages are unread.
 extern const uint16_t kLedTimeoutSecs[];
 extern const int kLedTimeoutCount;
+// How often the Monitor screen updates packet ages between packets, and the
+// stops of its slider.
+constexpr uint16_t kMonitorAgeMinSecs = 15, kMonitorAgeMaxSecs = 1800;
+extern const uint16_t kMonitorAgeSecs[];
+extern const int kMonitorAgeCount;
 
 struct SmartBeaconConfig {
     bool enabled = true;
@@ -120,6 +125,7 @@ struct AppConfig {
     uint16_t ledTimeoutSecs = 15;         // stop blinking after this; 0 = never (LED and keyboard)
     bool kbBlink = true;                  // T-Deck keyboard backlight blink, screen off
     bool screenSaver = true;      // at the timeout: screensaver (true) or screen off
+    uint16_t monitorAgeSecs = 15; // Monitor: update packet ages this often (15-1800 s)
     bool otaAutoInstall = false;  // install a newer release without asking
     String timezone = "EST5EDT,M3.2.0,M11.1.0";
     String adminPassword;

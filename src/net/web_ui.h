@@ -138,6 +138,7 @@ td,th{padding:5px 4px;border-bottom:1px solid #2a313b;text-align:left;vertical-a
 <div><label>Button text</label><select id="acctxt"><option value="dark">Dark</option><option value="light">Light</option></select></div></div></div>
 <label>Text size</label><select data-k="device.textSize"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="xlarge">X-Large</option></select>
 <div class="ori"><label>Orientation</label><select data-k="device.orientation"><option value="landscape">Landscape</option><option value="landscape180">Landscape 180</option><option value="portrait">Portrait</option><option value="portrait180">Portrait 180</option></select></div>
+<label>Monitor: update packet ages every <span id="mat"></span></label><input type="range" min="0" max="12" id="mas"><input type="hidden" data-k="device.monitorAgeSecs" data-t="num" id="ma">
 <div class="snd"><label>Alert sound</label><select data-k="device.sound"><option value="default">Default</option><option value="chirpy">Chirpy</option><option value="bass">Bass</option><option value="off">Off</option></select></div>
 <div class="vol"><label>Volume</label><select data-k="device.volume" data-t="num"><option>0</option><option>10</option><option>20</option><option>30</option><option>40</option><option>50</option><option>60</option><option>70</option><option>80</option><option>90</option><option>100</option></select></div>
 <div class="led"><label>New-message light</label><select data-k="device.ledColor"><option value="off">Off</option><option value="red">Red</option><option value="green">Green</option><option value="blue">Blue</option><option value="yellow">Yellow</option><option value="cyan">Cyan</option><option value="magenta">Magenta</option><option value="white">White</option></select></div>
@@ -204,7 +205,7 @@ function toast(t,bad){const m=$('#msg');m.textContent=t;m.style.background=bad?'
 // at the bottom and says when something is unsaved.
 let dirty=false;
 function setDirty(d){dirty=d;$('#savebar').classList.toggle('dirty',d);$('#dirty').textContent=d?'Unsaved changes':'All changes saved';$('#savebtn').disabled=!d}
-$$('[data-k],#wpass,#wclr,#apass,#aclr').forEach(e=>{e.addEventListener('input',()=>setDirty(true));e.addEventListener('change',()=>setDirty(true))});
+$$('[data-k],#wpass,#wclr,#apass,#aclr,#mas').forEach(e=>{e.addEventListener('input',()=>setDirty(true));e.addEventListener('change',()=>setDirty(true))});
 // Accent colour: preset swatches (text colour chosen for contrast, as on the
 // device) or Custom with a hex code and the user's text colour.
 // Keep in step with kAccentPresets in config.cpp.
@@ -227,10 +228,15 @@ $('#acchex').addEventListener('input',accCu);$('#acctxt').addEventListener('chan
 $('#accpk').addEventListener('input',()=>{$('#acchex').value=$('#accpk').value;accCu()});
 function accLoad(){const v=$('#accv').value;accCustom=!ACC.some(a=>a[1]==v);if(accCustom){$('#acchex').value=v;$('#accpk').value=v;$('#acctxt').value=$('#acct').value}accDraw()}
 function brv(){$('#brv').textContent=Math.round($('#bri').value*100/255)+'%'}$('#bri').addEventListener('input',brv);
+// Monitor age refresh: the slider's stops, as kMonitorAgeSecs in config.cpp.
+const MA=[15,30,45,60,120,180,240,300,600,900,1200,1500,1800];
+function maTxt(s){return s<60?s+' s':Math.floor(s/60)+' min'+(s%60?' '+s%60+' s':'')}
+function maLoad(){const v=+$('#ma').value||15;let b=0;MA.forEach((s,i)=>{if(Math.abs(s-v)<Math.abs(MA[b]-v))b=i});$('#mas').value=b;$('#mat').textContent=maTxt(v)}
+$('#mas').addEventListener('input',()=>{const v=MA[$('#mas').value];$('#ma').value=v;$('#mat').textContent=maTxt(v)});
 addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
 async function load(){cfg=await (await fetch('/api/config')).json();
 $$('[data-k]').forEach(e=>{const v=get(cfg,e.dataset.k);if(e.type=='checkbox')e.checked=!!v;else e.value=v??''});
-if(cfg.caps.ble===false){const o=$('[data-k="rfLink"] option[value="ble"]');if(o)o.remove()}brv();accLoad();$$('.snd').forEach(e=>e.style.display=cfg.caps.sound?'':'none');$$('.vol').forEach(e=>e.style.display=cfg.caps.volume?'':'none');$$('.led').forEach(e=>e.style.display=cfg.caps.led?'':'none');$$('.ori').forEach(e=>e.style.display=cfg.caps.orientation?'':'none');$$('.thm').forEach(e=>e.style.display=cfg.caps.theme===false?'none':'');$$('.bri').forEach(e=>e.style.display=cfg.caps.brightness===false?'none':'');$$('.kbb').forEach(e=>e.style.display=cfg.caps.kbBlink?'':'none');$$('.lto').forEach(e=>e.style.display=cfg.caps.led||cfg.caps.kbBlink?'':'none');
+if(cfg.caps.ble===false){const o=$('[data-k="rfLink"] option[value="ble"]');if(o)o.remove()}brv();maLoad();accLoad();$$('.snd').forEach(e=>e.style.display=cfg.caps.sound?'':'none');$$('.vol').forEach(e=>e.style.display=cfg.caps.volume?'':'none');$$('.led').forEach(e=>e.style.display=cfg.caps.led?'':'none');$$('.ori').forEach(e=>e.style.display=cfg.caps.orientation?'':'none');$$('.thm').forEach(e=>e.style.display=cfg.caps.theme===false?'none':'');$$('.bri').forEach(e=>e.style.display=cfg.caps.brightness===false?'none':'');$$('.kbb').forEach(e=>e.style.display=cfg.caps.kbBlink?'':'none');$$('.lto').forEach(e=>e.style.display=cfg.caps.led||cfg.caps.kbBlink?'':'none');
 rfl();$('#cpc').textContent=cfg.aprsis.computedPasscode;$('#wpw').textContent=cfg.wifi.passwordSet?'(saved; leave blank to keep)':'';$('#wclrw').style.display=cfg.wifi.passwordSet?'':'none';
 $('#apw').textContent=cfg.device.adminPasswordSet?'(set; leave blank to keep)':'(none)';$$('.hn').forEach(e=>e.textContent=cfg.wifi.hostname);setDirty(false);tbonds().catch(()=>{})}
 function rfl(){const v=$('[data-k="rfLink"]').value;$('#lorac').style.display=v=='lora'?'':'none';$('#tncc').style.display=$('#tncc3').style.display=v=='ble'?'':'none'}

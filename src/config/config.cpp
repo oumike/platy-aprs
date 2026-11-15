@@ -67,6 +67,8 @@ const char *accentLabel(uint32_t rgb) {
 
 const uint16_t kLedTimeoutSecs[] = {5, 10, 15, 30, 60, 120, 300, 0};
 const int kLedTimeoutCount = sizeof(kLedTimeoutSecs) / sizeof(kLedTimeoutSecs[0]);
+const uint16_t kMonitorAgeSecs[] = {15, 30, 45, 60, 120, 180, 240, 300, 600, 900, 1200, 1500, 1800};
+const int kMonitorAgeCount = sizeof(kMonitorAgeSecs) / sizeof(kMonitorAgeSecs[0]);
 
 static const char *kPath = "/config.json";
 static const char *kTmpPath = "/config.json.tmp";
@@ -166,6 +168,7 @@ void configToJson(const AppConfig &c, JsonObject o) {
     d["brightness"] = c.brightness;
     d["screenOnSecs"] = c.screenOnSecs;
     d["screenSaver"] = c.screenSaver;
+    d["monitorAgeSecs"] = c.monitorAgeSecs;
     d["theme"] = c.theme == UiTheme::Light ? "light" : "dark";
     d["orientation"] = orientationKey(c.orientation);
     d["textSize"] = textSizeKey(c.textSize);
@@ -337,6 +340,10 @@ String configFromJson(AppConfig &c, JsonObjectConst o) {
         }
         takeNum(d, "screenOnSecs", c.screenOnSecs);
         take(d, "screenSaver", c.screenSaver);
+        if (d["monitorAgeSecs"].is<long>()) {
+            const long v = d["monitorAgeSecs"].as<long>();
+            c.monitorAgeSecs = (uint16_t)(v < kMonitorAgeMinSecs ? kMonitorAgeMinSecs : v > kMonitorAgeMaxSecs ? kMonitorAgeMaxSecs : v);
+        }
         if (d["theme"].is<const char *>()) c.theme = !strcmp(d["theme"].as<const char *>(), "light") ? UiTheme::Light : UiTheme::Dark;
         if (d["orientation"].is<const char *>()) {
             for (uint8_t i = 0; i < 4; i++)

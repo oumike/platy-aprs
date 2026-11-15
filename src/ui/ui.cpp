@@ -939,6 +939,7 @@ struct {
     lv_obj_t *list, *note, *empty;
     lv_group_t *grp;
     uint32_t shownSeq, shownClears;
+    uint32_t agesAtS;   // when the shown ages were last brought up to date
     uint32_t accSeq[kMonAccentMax], accMs[kMonAccentMax];
     uint8_t accNext;
     bool anyAccent;
@@ -1008,6 +1009,23 @@ lv_obj_t *monAddRow(const LogEntry &e, uint32_t prev) {
     return b;
 }
 
+// Brings every row's age up to date; rows find their packet by seq, which
+// counts up by one per logged packet.
+void monUpdateAges() {
+    s_mon.agesAtS = uptimeS();
+    const uint32_t last = packetLogLastSeq();
+    char buf[300];
+    for (uint32_t i = 0; i < lv_obj_get_child_count(s_mon.list); i++) {
+        lv_obj_t *b = lv_obj_get_child(s_mon.list, (int32_t)i);
+        const uint32_t seq = (uint32_t)(uintptr_t)lv_obj_get_user_data(b);
+        const LogEntry *e = packetLogAt(last - seq);
+        if (!e || e->seq != seq) continue;
+        lv_obj_t *l = lv_obj_get_child(b, 0);
+        monRowText(*e, buf, sizeof(buf));
+        if (strcmp(lv_label_get_text(l), buf)) lv_label_set_text(l, buf);
+    }
+}
+
 void refreshMonitor() {
     if (!s_mon.list) return;
     if (s_mon.anyAccent) monExpireAccents();
@@ -1020,6 +1038,8 @@ void refreshMonitor() {
         s_mon.shownSeq = last;
         return;
     }
+    // Between packets too (Settings > Monitor age refresh).
+    if (uptimeS() - s_mon.agesAtS >= std::max<uint32_t>(g_config.monitorAgeSecs, kMonitorAgeMinSecs)) monUpdateAges();
     if (last == s_mon.shownSeq) return;
     // While the user is reading further down, don't move the list under them.
     const int at = focusedIndex(s_mon.list);
@@ -1047,12 +1067,7 @@ void refreshMonitor() {
         add = want;
     }
     while (lv_obj_get_child_count(s_mon.list) > keep) lv_obj_delete(lv_obj_get_child(s_mon.list, -1));
-    char buf[300];
-    for (size_t i = 0; i < keep; i++) {   // their ages moved on
-        lv_obj_t *l = lv_obj_get_child(lv_obj_get_child(s_mon.list, (int32_t)i), 0);
-        monRowText(*packetLogAt(add + i), buf, sizeof(buf));
-        if (strcmp(lv_label_get_text(l), buf)) lv_label_set_text(l, buf);
-    }
+    monUpdateAges();   // the kept rows' ages moved on
     for (size_t i = 0; i < add; i++) lv_obj_move_to_index(monAddRow(*packetLogAt(i), prev), (int32_t)i);
     // Follow the newest packet when the user was on it (or just opened the
     // list); leave the focus alone anywhere else, e.g. on Clear.
@@ -2995,50 +3010,51 @@ void setVolumeLabel(lv_obj_t *item) {
     lv_label_set_text(lv_obj_get_child(item, 1), (String("Volume: ") + g_config.volumePct + "%").c_str());
 }
 
-// Brightness: a Settings item opening a modal with a slider. Left/Right step
-// it, the slider drags on touch screens, and Done/Back closes it.
-// Not on e-paper, whose frontlight stays off.
-constexpr int kBrightnessMin = 10, kBrightnessStep = 25;
+// Settings items that open a modal with a slider (brightness, Monitor age
+// refresh). Left/Right step it, the slider drags on touch screens, and
+// Done/Back closes it and saves.
+struct SliderSpec {
+    const char *title;
+    int32_t min, max, keyStep;           // slider positions; Left/Right move keyStep
+    int32_t (*get)();                    // the setting as a position
+    void (*set)(int32_t pos);            // apply a position (within min..max)
+    String (*valueText)();               // shown above the slider
+    void (*itemLabel)(lv_obj_t *item);   // the Settings item's text
+};
 
 struct {
     lv_obj_t *bg, *slider, *value, *item;
     lv_group_t *grp;
-} s_bright;
-volatile bool s_pendingCloseBright = false;
+    const SliderSpec *spec;
+} s_slider;
+volatile bool s_pendingCloseSlider = false;
 
-String brightnessText(const char *prefix) {
-    return String(prefix) + (g_config.brightness * 100 + 127) / 255 + "%";
+void sliderSet(int32_t pos) {
+    const SliderSpec &sp = *s_slider.spec;
+    sp.set(pos < sp.min ? sp.min : pos > sp.max ? sp.max : pos);
+    pos = sp.get();
+    if (lv_slider_get_value(s_slider.slider) != pos) lv_slider_set_value(s_slider.slider, pos, LV_ANIM_OFF);
+    lv_label_set_text(s_slider.value, sp.valueText().c_str());
 }
 
-void setBrightnessItemLabel(lv_obj_t *item) {
-    lv_label_set_text(lv_obj_get_child(item, 1), brightnessText("Brightness: ").c_str());
-}
-
-void setBrightness(int level) {
-    level = level < kBrightnessMin ? kBrightnessMin : level > 255 ? 255 : level;
-    g_config.brightness = (uint8_t)level;
-    screenApplyBrightness();
-    if (lv_slider_get_value(s_bright.slider) != level) lv_slider_set_value(s_bright.slider, level, LV_ANIM_OFF);
-    lv_label_set_text(s_bright.value, brightnessText("").c_str());
-}
-
-void openBrightness(lv_obj_t *item) {
-    if (s_bright.bg) return;
+void openSlider(lv_obj_t *item, const SliderSpec &spec) {
+    if (s_slider.bg) return;
     oskHide();
-    s_bright.item = item;
-    s_bright.bg = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(s_bright.bg, lv_pct(100), lv_display_get_vertical_resolution(lv_display_get_default()) - kStatusH);
-    lv_obj_align(s_bright.bg, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_set_style_radius(s_bright.bg, 0, 0);
-    lv_obj_set_style_border_width(s_bright.bg, 0, 0);
-    lv_obj_set_style_bg_color(s_bright.bg, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(s_bright.bg, HAS_EINK ? LV_OPA_TRANSP : LV_OPA_70, 0);
-    lv_obj_set_scrollable(s_bright.bg, false);
-    lv_obj_add_event_cb(s_bright.bg, [](lv_event_t *e) {
-        if (lv_event_get_target(e) == lv_event_get_current_target(e)) s_pendingCloseBright = true;
+    s_slider.item = item;
+    s_slider.spec = &spec;
+    s_slider.bg = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_slider.bg, lv_pct(100), lv_display_get_vertical_resolution(lv_display_get_default()) - kStatusH);
+    lv_obj_align(s_slider.bg, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_radius(s_slider.bg, 0, 0);
+    lv_obj_set_style_border_width(s_slider.bg, 0, 0);
+    lv_obj_set_style_bg_color(s_slider.bg, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_slider.bg, HAS_EINK ? LV_OPA_TRANSP : LV_OPA_70, 0);
+    lv_obj_set_scrollable(s_slider.bg, false);
+    lv_obj_add_event_cb(s_slider.bg, [](lv_event_t *e) {
+        if (lv_event_get_target(e) == lv_event_get_current_target(e)) s_pendingCloseSlider = true;
     }, LV_EVENT_CLICKED, nullptr);
 
-    lv_obj_t *box = lv_obj_create(s_bright.bg);
+    lv_obj_t *box = lv_obj_create(s_slider.bg);
     modalBoxStyle(box);
     lv_obj_set_size(box, lv_pct(80), LV_SIZE_CONTENT);
     lv_obj_center(box);
@@ -3048,56 +3064,111 @@ void openBrightness(lv_obj_t *item) {
     lv_obj_set_style_pad_row(box, 12, 0);
     lv_obj_set_scrollable(box, false);
     lv_obj_t *t = lv_label_create(box);
-    lv_label_set_text(t, LV_SYMBOL_EYE_OPEN " Brightness");
-    s_bright.value = lv_label_create(box);
-    lv_obj_set_style_text_font(s_bright.value, uiFont(18), 0);
+    lv_label_set_text(t, spec.title);
+    s_slider.value = lv_label_create(box);
+    lv_obj_set_style_text_font(s_slider.value, uiFont(18), 0);
 
-    s_bright.grp = lv_group_create();
-    s_bright.slider = lv_slider_create(box);
-    lv_slider_set_range(s_bright.slider, kBrightnessMin, 255);
-    lv_obj_set_width(s_bright.slider, lv_pct(90));
-    lv_obj_set_height(s_bright.slider, 10);
-    lv_obj_set_ext_click_area(s_bright.slider, 14);
-    // Keys step in big jumps rather than the slider's own single steps.
-    lv_obj_add_event_cb(s_bright.slider, [](lv_event_t *e) {
+    s_slider.grp = lv_group_create();
+    s_slider.slider = lv_slider_create(box);
+    lv_slider_set_range(s_slider.slider, spec.min, spec.max);
+    lv_obj_set_width(s_slider.slider, lv_pct(90));
+    lv_obj_set_height(s_slider.slider, 10);
+    lv_obj_set_ext_click_area(s_slider.slider, 14);
+    // Keys step by keyStep rather than the slider's own single steps.
+    lv_obj_add_event_cb(s_slider.slider, [](lv_event_t *e) {
         const uint32_t k = lv_event_get_key(e);
-        if (k == LV_KEY_ENTER) s_pendingCloseBright = true;
+        if (k == LV_KEY_ENTER) s_pendingCloseSlider = true;
         if (k != LV_KEY_LEFT && k != LV_KEY_RIGHT) return;
-        setBrightness(g_config.brightness + (k == LV_KEY_RIGHT ? kBrightnessStep : -kBrightnessStep));
+        const SliderSpec &sp = *s_slider.spec;
+        sliderSet(sp.get() + (k == LV_KEY_RIGHT ? sp.keyStep : -sp.keyStep));
         lv_event_stop_processing(e);
     }, (lv_event_code_t)(LV_EVENT_KEY | LV_EVENT_PREPROCESS), nullptr);
-    lv_obj_add_event_cb(s_bright.slider, [](lv_event_t *e) {
-        setBrightness(lv_slider_get_value((lv_obj_t *)lv_event_get_target(e)));
+    lv_obj_add_event_cb(s_slider.slider, [](lv_event_t *e) {
+        sliderSet(lv_slider_get_value((lv_obj_t *)lv_event_get_target(e)));
     }, LV_EVENT_VALUE_CHANGED, nullptr);
-    lv_group_add_obj(s_bright.grp, s_bright.slider);
+    lv_group_add_obj(s_slider.grp, s_slider.slider);
 
     lv_obj_t *done = lv_button_create(box);
     lv_obj_set_width(done, lv_pct(100));
     lv_obj_t *dl = lv_label_create(done);
     lv_label_set_text(dl, "Done");
     lv_obj_center(dl);
-    lv_obj_add_event_cb(done, [](lv_event_t *) { s_pendingCloseBright = true; }, LV_EVENT_CLICKED, nullptr);
-    lv_group_add_obj(s_bright.grp, done);
+    lv_obj_add_event_cb(done, [](lv_event_t *) { s_pendingCloseSlider = true; }, LV_EVENT_CLICKED, nullptr);
+    lv_group_add_obj(s_slider.grp, done);
 
-    setBrightness(g_config.brightness);
-    lv_group_set_default(s_bright.grp);
-    lv_indev_set_group(keyboardIndev(), s_bright.grp);
-    lv_group_focus_obj(s_bright.slider);
+    sliderSet(spec.get());
+    lv_group_set_default(s_slider.grp);
+    lv_indev_set_group(keyboardIndev(), s_slider.grp);
+    lv_group_focus_obj(s_slider.slider);
 }
 
 // Called from uiLoop, never from an event callback (it deletes objects).
-void closeBrightness() {
-    if (!s_bright.bg) return;
+void closeSlider() {
+    if (!s_slider.bg) return;
     configSave();
-    lv_obj_t *item = s_bright.item;
-    lv_obj_delete(s_bright.bg);
-    lv_group_delete(s_bright.grp);
-    s_bright = {};
+    lv_obj_t *item = s_slider.item;
+    const SliderSpec *spec = s_slider.spec;
+    lv_obj_delete(s_slider.bg);
+    lv_group_delete(s_slider.grp);
+    s_slider = {};
     lv_group_t *g = s_stack[s_depth - 1].grp;
     lv_group_set_default(g);
     lv_indev_set_group(keyboardIndev(), g);
-    if (item) setBrightnessItemLabel(item);
+    if (item) spec->itemLabel(item);
 }
+
+// Brightness: not on e-paper, whose frontlight stays off.
+constexpr int kBrightnessMin = 10, kBrightnessStep = 25;
+
+String brightnessText(const char *prefix) {
+    return String(prefix) + (g_config.brightness * 100 + 127) / 255 + "%";
+}
+
+void setBrightnessItemLabel(lv_obj_t *item) {
+    lv_label_set_text(lv_obj_get_child(item, 1), brightnessText("Brightness: ").c_str());
+}
+
+const SliderSpec kBrightnessSlider = {
+    LV_SYMBOL_EYE_OPEN " Brightness", kBrightnessMin, 255, kBrightnessStep,
+    []() -> int32_t { return g_config.brightness; },
+    [](int32_t level) {
+        g_config.brightness = (uint8_t)level;
+        screenApplyBrightness();
+    },
+    []() -> String { return brightnessText(""); },
+    setBrightnessItemLabel,
+};
+
+// Monitor age refresh: the slider moves through the kMonitorAgeSecs stops.
+String monAgeText(uint32_t s) {
+    String t = s < 60 ? String(s) + " s" : String(s / 60) + " min";
+    if (s >= 60 && s % 60) t += " " + String(s % 60) + " s";
+    return t;
+}
+
+int32_t monAgePos() {   // the nearest stop
+    const int v = g_config.monitorAgeSecs;
+    int32_t best = 0;
+    for (int i = 1; i < kMonitorAgeCount; i++)
+        if (abs(kMonitorAgeSecs[i] - v) < abs(kMonitorAgeSecs[best] - v)) best = i;
+    return best;
+}
+
+void setMonAgeItemLabel(lv_obj_t *item) {
+    lv_label_set_text(lv_obj_get_child(item, 1),
+                      (String(EL("Monitor age refresh: ", "Mon ages: ")) + monAgeText(g_config.monitorAgeSecs)).c_str());
+}
+
+const SliderSpec kMonAgeSlider = {
+    LV_SYMBOL_LOOP " Monitor age refresh", 0, kMonitorAgeCount - 1, 1,
+    monAgePos,
+    // A value between stops (set over the API) stays until the slider moves.
+    [](int32_t pos) {
+        if (pos != monAgePos()) g_config.monitorAgeSecs = kMonitorAgeSecs[pos];
+    },
+    []() -> String { return "Every " + monAgeText(g_config.monitorAgeSecs); },
+    setMonAgeItemLabel,
+};
 
 bool s_themeFromSettings = false;
 lv_obj_t *s_themeItem = nullptr;  // in the newest Settings screen
@@ -3173,7 +3244,7 @@ void openSettings() {
     lv_label_set_text(lv_obj_get_child(ss, 1), g_config.screenSaver ? EL("At timeout: Screensaver", "Saver: On") : EL("At timeout: Screen off", "Saver: Off"));
 #if !HAS_EINK
     lv_obj_t *br = addItem(list, grp, LV_SYMBOL_EYE_OPEN, "", [](lv_event_t *e) {
-        openBrightness((lv_obj_t *)lv_event_get_target(e));
+        openSlider((lv_obj_t *)lv_event_get_target(e), kBrightnessSlider);
     });
     setBrightnessItemLabel(br);
 #endif
@@ -3280,6 +3351,10 @@ void openSettings() {
         lv_label_set_text(lv_obj_get_child(ori, 1),
                           (String("Orientation: ") + orientationLabel(g_config.orientation)).c_str());
     }
+    lv_obj_t *ma = addItem(list, grp, LV_SYMBOL_LOOP, "", [](lv_event_t *e) {
+        openSlider((lv_obj_t *)lv_event_get_target(e), kMonAgeSlider);
+    });
+    setMonAgeItemLabel(ma);
     addItem(list, grp, LV_SYMBOL_DOWNLOAD, EL("Firmware update", "Update"), [](lv_event_t *) { openOta(); });
     addItem(list, grp, LV_SYMBOL_LIST, "About", [](lv_event_t *) { openAbout(); });
     addItem(list, grp, LV_SYMBOL_REFRESH, "Reboot", [](lv_event_t *) { ESP.restart(); });
@@ -3701,7 +3776,7 @@ void scrollButtonsLoop() {
         lv_obj_align(s_scrollBtns.down, LV_ALIGN_BOTTOM_RIGHT, -2, -4);
     }
     if (!s_depth) return;
-    const bool modal = s_qm.bg || s_choice.bg || s_conn.bg || s_info.bg || s_bright.bg || s_saver.bg;
+    const bool modal = s_qm.bg || s_choice.bg || s_conn.bg || s_info.bg || s_slider.bg || s_saver.bg;
     const bool show = !modal && lv_screen_active() == s_stack[s_depth - 1].scr && scrollTarget();
     for (lv_obj_t *b : {s_scrollBtns.up, s_scrollBtns.down}) {
         if (show == lv_obj_is_hidden(b)) {
@@ -3766,9 +3841,9 @@ void uiLoop() {
         closeConnections(open);
         if (nav == Nav::Back || nav == Nav::None) return;
     }
-    if (s_pendingCloseBright || (nav != Nav::None && s_bright.bg)) {
-        s_pendingCloseBright = false;
-        closeBrightness();
+    if (s_pendingCloseSlider || (nav != Nav::None && s_slider.bg)) {
+        s_pendingCloseSlider = false;
+        closeSlider();
         if (nav == Nav::Back || nav == Nav::None) return;
     }
     if (s_pendingCloseInfo || (nav != Nav::None && s_info.bg)) {
@@ -3779,7 +3854,7 @@ void uiLoop() {
     }
     if (s_pendingFav) {
         s_pendingFav = false;
-        if (!s_qm.bg && !s_info.bg && !s_choice.bg && !s_conn.bg && !s_bright.bg) toggleFavoriteKey();
+        if (!s_qm.bg && !s_info.bg && !s_choice.bg && !s_conn.bg && !s_slider.bg) toggleFavoriteKey();
     }
     if (nav == Nav::Back) popScreen();
     else if (nav == Nav::Home) popToHome();
