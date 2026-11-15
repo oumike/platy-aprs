@@ -24,6 +24,7 @@
 #include "transport/lora_aprs.h"
 #include "util/geo.h"
 #include "ui/map_view.h"
+#include "aprs/gating.h"
 #include "version.h"
 #include <Arduino.h>
 #include <WiFi.h>
@@ -973,7 +974,14 @@ void monExpireAccents() {
 constexpr size_t kMonRows = 40;
 
 void monRowText(const LogEntry &e, char *buf, size_t cap) {
-    snprintf(buf, cap, "%s%s%s  %s", e.tx ? "TX " : "", e.viaIs ? "IS " : "", ageStr(e.uptimeS).c_str(), e.raw);
+    const String age = ageStr(e.uptimeS);
+    const char *tx = e.tx ? "TX " : "", *is = e.viaIs ? "IS " : "";
+    // Third-party traffic (e.g. APRS-IS messages an iGate passes to RF) leads
+    // with the real sender; the station that relayed it goes last.
+    if (const size_t at = gating::thirdPartyAt(e.raw))
+        snprintf(buf, cap, "%s%s%s  %s  (relayed by %.*s)", tx, is, age.c_str(), e.raw + at, (int)strcspn(e.raw, ">"), e.raw);
+    else
+        snprintf(buf, cap, "%s%s%s  %s", tx, is, age.c_str(), e.raw);
 }
 
 // prev: the newest packet shown before; newer ones are accented.
@@ -1134,6 +1142,7 @@ void refreshStationDetail() {
     }
     if (s->status[0]) t += String("Status: ") + s->status + "\n";
     if (s->comment[0]) t += String("Comment: ") + s->comment + "\n";
+    if (s->relay[0]) t += String("Relayed by ") + s->relay + "\n";
     if (s->path[0]) t += String("Path: ") + s->path + "\n";
     t += String("\n") + s->lastRaw;
     lv_label_set_text(s_stDetail, t.c_str());

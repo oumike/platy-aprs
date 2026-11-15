@@ -260,7 +260,7 @@ let lastSeq=0,monClr=-1;
 async function monitor(){const j=await (await fetch('/api/packets?since='+lastSeq)).json();
 if(j.cleared!==monClr){monClr=j.cleared;$('#mon').innerHTML='<small>No packets yet.</small>'}if(!j.packets.length)return;
 if($('#mon').querySelector('small'))$('#mon').innerHTML='';lastSeq=j.last;
-const html=j.packets.map(p=>'<div class="pk'+(p.tx?' tx':'')+'"><span class="t">'+(p.epoch?new Date(p.epoch*1000).toLocaleTimeString():'-'+age(p.ageS))+(p.tx?' TX':'')+(p.is?' IS':'')+'</span>'+esc(p.raw)+'</div>').join('');
+const html=j.packets.map(p=>'<div class="pk'+(p.tx?' tx':'')+'"'+(p.relay?' title="'+esc(p.raw)+'"':'')+'><span class="t">'+(p.epoch?new Date(p.epoch*1000).toLocaleTimeString():'-'+age(p.ageS))+(p.tx?' TX':'')+(p.is?' IS':'')+'</span>'+(p.relay?esc(p.raw.slice(p.raw.indexOf(':')+2))+' <small>(relayed by '+esc(p.relay)+')</small>':esc(p.raw))+'</div>').join('');
 $('#mon').insertAdjacentHTML('afterbegin',html);const k=$('#mon').children;while(k.length>200)k[k.length-1].remove()}
 const favFirst=a=>a.filter(x=>x.fav).concat(a.filter(x=>!x.fav));
 const star=(c,on)=>'<span class="star'+(on?' on':'')+'" data-c="'+esc(c)+'" title="Favorite">'+(on?'★':'☆')+'</span>';
@@ -268,7 +268,7 @@ async function monclr(){await post('/api/packets/clear','Monitor cleared');monit
 async function favT(e,c,after){e.stopPropagation();const r=await (await fetch('/api/favorites/toggle?call='+encodeURIComponent(c),{method:'POST'})).json();if(r.ok)after()}
 async function stations(){const j=await (await fetch('/api/stations')).json();
 $('#stl').innerHTML=favFirst(j.stations).map(s=>'<tr><td>'+star(s.call,s.fav)+' <b>'+esc(s.call)+'</b>'+(s.owner?'<br><small>by '+esc(s.owner)+'</small>':'')+'</td><td>'+age(s.ageS)+'<br><small>'+s.packets+' pkt</small></td><td>'+(s.distance?esc(s.distance)+'<br><small>'+s.bearing+'°</small>':'')+'</td><td>'+
-[s.speed,s.altitude,s.status,s.comment].filter(x=>x).map(esc).join(' · ')+(s.lat!=null?'<br><small>'+s.lat.toFixed(4)+', '+s.lon.toFixed(4)+(s.path?' via '+esc(s.path):'')+'</small>':'')+'</td></tr>').join('')||'<tr><td colspan=4><small>No stations heard yet.</small></td></tr>';
+[s.speed,s.altitude,s.status,s.comment].filter(x=>x).map(esc).join(' · ')+(s.lat!=null?'<br><small>'+s.lat.toFixed(4)+', '+s.lon.toFixed(4)+(s.relay?' relayed by '+esc(s.relay):s.path?' via '+esc(s.path):'')+'</small>':'')+'</td></tr>').join('')||'<tr><td colspan=4><small>No stations heard yet.</small></td></tr>';
 $$('#stl .star').forEach(e=>e.onclick=ev=>favT(ev,e.dataset.c,stations))}
 let mpeer='',mgen=-1;
 const when=m=>m.epoch?new Date(m.epoch*1000).toLocaleString():m.ageS!=null?age(m.ageS)+' ago':'';

@@ -119,7 +119,13 @@ void handleRf(const RxFrame &rx) {
     aprs::Packet p;
     if (!aprs::parse(f.src.str(), f.dst.str(), f.info, p)) return;
     const std::string path = pathOf(tnc2);
-    stationDbUpdate(p, path.c_str(), tnc2.c_str(), false);
+    // Third-party traffic (e.g. APRS-IS messages an iGate passes to RF) is the
+    // inner sender's packet: list it with that packet's path and text.
+    gating::IsPacket inner;
+    if (p.thirdParty && gating::splitIsLine(f.info.substr(1), inner))
+        stationDbUpdate(p, inner.path.c_str(), f.info.c_str() + 1, false, f.src.str().c_str());
+    else
+        stationDbUpdate(p, path.c_str(), tnc2.c_str(), false);
     lastMessageUpdate(p);
     messagesOnRx(p, g_config.rfLink == RfLink::Lora ? MsgVia::Lora : MsgVia::Tnc, path.c_str(),
                  p.thirdParty ? f.src.str().c_str() : "");

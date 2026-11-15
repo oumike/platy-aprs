@@ -33,6 +33,16 @@ static void test_is_to_rf() {
     TEST_ASSERT_EQUAL_STRING("}APRSPH>APAIOR,TCPIP,ME-10*::N0CALL-9 :hi{12", gating::isToRfInfo(p, "ME-10").c_str());
 }
 
+static void test_third_party_at() {
+    const char *tp = "KF8CQP-10>APLRG1,WIDE1-1,WIDE2-1:}APRSPH>APAIOR,TCPIP,KF8CQP-10*::KF8CQP-9 :ack481";
+    TEST_ASSERT_EQUAL_STRING("APRSPH>APAIOR,TCPIP,KF8CQP-10*::KF8CQP-9 :ack481", tp + gating::thirdPartyAt(tp));
+    TEST_ASSERT_EQUAL_UINT(0, gating::thirdPartyAt("N0ABC>APRS,WIDE1-1:>status }X>Y:z"));
+    // '}' that doesn't start a packet.
+    TEST_ASSERT_EQUAL_UINT(0, gating::thirdPartyAt("N0ABC>APRS:}just text"));
+    TEST_ASSERT_EQUAL_UINT(0, gating::thirdPartyAt("N0ABC>APRS:}X:Y>Z"));
+    TEST_ASSERT_EQUAL_UINT(0, gating::thirdPartyAt("N0ABC>APRS:}>Y:z"));
+}
+
 static ax25::Frame frame(const char *tnc2) {
     ax25::Frame f;
     TEST_ASSERT_TRUE(ax25::fromTnc2(tnc2, f));
@@ -78,6 +88,7 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_rf_to_is);
     RUN_TEST(test_is_to_rf);
+    RUN_TEST(test_third_party_at);
     RUN_TEST(test_digipeat);
     RUN_TEST(test_lora_frame);
     return UNITY_END();

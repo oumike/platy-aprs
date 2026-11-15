@@ -1,4 +1,5 @@
 #include "gating.h"
+#include <cstring>
 
 namespace gating {
 
@@ -23,6 +24,15 @@ bool splitIsLine(const std::string &line, IsPacket &out) {
     out.path = comma == std::string::npos ? "" : header.substr(comma + 1);
     out.info = trimInfo(line.substr(colon + 1));
     return !out.dst.empty();
+}
+
+size_t thirdPartyAt(const char *tnc2) {
+    const char *gt = strchr(tnc2, '>'), *colon = strchr(tnc2, ':');
+    if (!gt || !colon || gt == tnc2 || gt > colon || colon[1] != '}') return 0;
+    const char *inner = colon + 2;
+    const char *igt = strchr(inner, '>'), *icolon = strchr(inner, ':');
+    if (!igt || !icolon || igt == inner || igt > icolon) return 0;
+    return inner - tnc2;
 }
 
 bool pathBlocksGating(const std::string &path) {

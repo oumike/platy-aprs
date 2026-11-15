@@ -111,7 +111,7 @@ const Station *stationDbFind(const char *call) {
     return i < 0 ? nullptr : &s_st[s_order[i]];
 }
 
-void stationDbUpdate(const aprs::Packet &p, const char *path, const char *raw, bool viaIs) {
+void stationDbUpdate(const aprs::Packet &p, const char *path, const char *raw, bool viaIs, const char *relay) {
     if (!s_st) return;
     // Messages, acks, queries and telemetry carry nothing for the station list
     // apart from "heard"; record them so the list reflects activity.
@@ -196,6 +196,7 @@ void stationDbUpdate(const aprs::Packet &p, const char *path, const char *raw, b
     }
     if (p.type == aprs::Type::Status) copyStr(s.status, sizeof(s.status), p.status);
     copyPrintable(s.path, sizeof(s.path), path ? path : "");
+    copyPrintable(s.relay, sizeof(s.relay), relay ? relay : "");
     copyPrintable(s.lastRaw, sizeof(s.lastRaw), raw ? raw : "");
     g_dataGen++;
 }

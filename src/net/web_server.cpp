@@ -20,6 +20,7 @@
 #include "transport/ble_kiss.h"
 #include "transport/lora_aprs.h"
 #include "util/geo.h"
+#include "aprs/gating.h"
 #include "net/wifi_manager.h"
 #include "net/aprs_is.h"
 #include "net/web_ui.h"
@@ -579,6 +580,8 @@ void handlePackets() {
         o["tx"] = e->tx;
         o["is"] = e->viaIs;
         o["raw"] = e->raw;
+        // Third-party traffic: the real sender's packet follows ":}".
+        if (gating::thirdPartyAt(e->raw)) o["relay"] = std::string(e->raw, strcspn(e->raw, ">"));
     }
     sendJson(200, doc);
 }
@@ -620,6 +623,7 @@ void handleStations() {
         o["comment"] = s->comment;
         o["status"] = s->status;
         o["path"] = s->path;
+        if (s->relay[0]) o["relay"] = s->relay;
     }
     sendJson(200, doc);
 }

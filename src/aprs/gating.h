@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include "ax25/ax25.h"
@@ -13,6 +14,12 @@ struct IsPacket {
 
 // False for server comments ("# ...") and malformed lines.
 bool splitIsLine(const std::string &line, IsPacket &out);
+
+// Third-party traffic, e.g. an APRS-IS message an iGate passes to RF:
+// "RELAY>DST,PATH:}SRC>DST,PATH:info". Returns where the inner packet
+// ("SRC>...") starts in the line, or 0 if the line is not third-party. The
+// relaying station is the line's own source (before the first '>').
+size_t thirdPartyAt(const char *tnc2);
 
 // True if a comma-separated path contains TCPIP, TCPXX, NOGATE or RFONLY
 // (a trailing '*' is ignored).

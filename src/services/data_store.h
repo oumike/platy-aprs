@@ -62,11 +62,14 @@ struct Station {
     char comment[64];
     char status[64];
     char path[64];       // digipeater path of the last packet heard
+    char relay[10];      // third-party: the station that relayed the last packet to RF
     char lastRaw[160];
 };
 
 void stationDbBegin();
-void stationDbUpdate(const aprs::Packet &p, const char *path, const char *raw, bool viaIs);
+// relay: for third-party traffic, the station that relayed it (path and raw are
+// then the inner packet's).
+void stationDbUpdate(const aprs::Packet &p, const char *path, const char *raw, bool viaIs, const char *relay = "");
 size_t stationDbCount();
 // Sorted most-recently-heard first.
 const Station *stationDbAt(size_t i);
