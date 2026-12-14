@@ -38,7 +38,8 @@ down to 320×240.
 - **Monitor:** the packet log, filterable, with pause.
 - **Map:** OpenStreetMap tiles (cached under `~/.config/platy-aprs/sd/platy/tiles`), stations and your position;
   drag, scroll or double-click to zoom.
-- **Settings:** everything the web config has. Changes apply on **Save**.
+- **Settings:** everything the web config has, including the LCD app's brightness and Monitor age refresh. Changes
+  apply on **Save**.
 
 Keys: **Ctrl+1…6** switch sections, **Esc** goes back, **Ctrl+Q** quits.
 
@@ -65,7 +66,7 @@ each section plus a contact sheet per size to `linux/build/shots/`.
 |---|---|
 | `linux/app` | The Arduino/ESP-IDF shims (files, NVS, Wi-Fi, HTTP, FreeRTOS, serial) and the LCD app's `main` |
 | `linux/hal`, `linux/ui` | The LCD, keyboard and board support |
-| `linux/platy` | Linux versions of the BLE KISS, KISS host, OTA, audio, SD and Wi-Fi services |
+| `linux/platy` | Linux versions of the BLE KISS, OTA, audio, SD and Wi-Fi services (the KISS TCP/serial link is shared with the firmware, in `src/transport/kiss_host.cpp`) |
 | `linux/gtk` | The desktop app: `gapp.*` is the frame (header, sidebar, styles, dialogs), `page_*.cpp` the sections |
 | `linux/install` | The launcher, menu entries and icons |
 | `linux/packaging` | The App Store listing: `app-builder.json`, the icon and screenshots |

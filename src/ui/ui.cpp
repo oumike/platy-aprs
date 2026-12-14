@@ -1396,6 +1396,67 @@ lv_obj_t *makeInput(lv_obj_t *parent, lv_group_t *grp, const char *placeholder, 
     return ta;
 }
 
+// Settings forms: a small label above a one-line text field.
+lv_obj_t *formField(lv_obj_t *scr, lv_group_t *grp, const char *label, const char *placeholder, uint32_t maxLen,
+                    const String &value) {
+    lv_obj_t *l = lv_label_create(scr);
+    lv_obj_set_style_text_font(l, uiFont(12), 0);
+    lv_label_set_text(l, label);
+    lv_obj_t *ta = makeInput(scr, grp, placeholder, maxLen);
+    lv_textarea_set_text(ta, value.c_str());
+    return ta;
+}
+
+lv_obj_t *formButton(lv_obj_t *parent, lv_group_t *grp, const char *text, lv_event_cb_t cb) {
+    lv_obj_t *b = lv_button_create(parent);
+    lv_label_set_text(lv_label_create(b), text);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
+    lv_group_add_obj(grp, b);
+    return b;
+}
+
+lv_obj_t *formCheckbox(lv_obj_t *parent, lv_group_t *grp, const char *text, bool checked) {
+    lv_obj_t *cb = lv_checkbox_create(parent);
+    lv_checkbox_set_text(cb, text);
+    lv_obj_set_style_pad_ver(cb, 4, 0);
+    lv_obj_set_state(cb, LV_STATE_CHECKED, checked);
+    lv_group_add_obj(grp, cb);
+    return cb;
+}
+
+bool isChecked(lv_obj_t *o) { return lv_obj_has_state(o, LV_STATE_CHECKED); }
+
+// The whole field as a number in lo..hi; else false with a reason in err.
+bool fieldLong(lv_obj_t *ta, const char *name, long lo, long hi, long &out, String &err) {
+    const char *s = lv_textarea_get_text(ta);
+    char *end;
+    const long v = strtol(s, &end, 10);
+    if (!*s || *end || v < lo || v > hi) {
+        err = String(name) + " must be " + String(lo) + " to " + String(hi);
+        return false;
+    }
+    out = v;
+    return true;
+}
+
+bool fieldDouble(lv_obj_t *ta, const char *name, double &out, String &err) {
+    const char *s = lv_textarea_get_text(ta);
+    char *end;
+    const double v = strtod(s, &end);
+    if (!*s || *end) {
+        err = String(name) + " must be a number";
+        return false;
+    }
+    out = v;
+    return true;
+}
+
+// Sets a list item's text only when it changed (refresh functions run every second).
+void setItemText(lv_obj_t *item, const String &text) {
+    lv_obj_t *l = lv_obj_get_child(item, 1);
+    if (l && strcmp(lv_label_get_text(l), text.c_str())) lv_label_set_text(l, text.c_str());
+}
+
 // ── Quick messages ───────────────────────────────────────────────────────────
 
 struct {
@@ -1988,6 +2049,12 @@ void onIncomingMessage(const ChatMsg &m) {
 // ── GPS ──────────────────────────────────────────────────────────────────────
 
 lv_obj_t *s_gpsInfo;
+lv_obj_t *s_gpsBeaconItem;
+
+String beaconItemText() {
+    const BeaconMode m = g_config.beaconMode;
+    return String("Beacon: ") + (m == BeaconMode::Off ? "Off" : m == BeaconMode::Fixed ? "Fixed position" : "GPS");
+}
 
 void refreshGps() {
     if (!s_gpsInfo) return;
@@ -2011,6 +2078,136 @@ void refreshGps() {
     if (b.waitingFor.length()) t += "\nWaiting for " + b.waitingFor;
     if (b.lastError.length()) t += "\nLast error: " + b.lastError;
     lv_label_set_text(s_gpsInfo, t.c_str());
+    if (s_gpsBeaconItem) setItemText(s_gpsBeaconItem, beaconItemText());
+}
+
+void openBeaconModeChoice() {
+    static const ChoiceOpt kOpts[] = {{"Off", false}, {"GPS position", false}, {"Fixed position", false}};
+    openChoice("Beacon position", nullptr, kOpts, 3, [](int pick) {
+        g_config.beaconMode = (BeaconMode)pick;
+        configSave();   // the beacon service reads it live
+        refreshGps();
+        if (g_config.beaconMode == BeaconMode::Gps && !g_config.gpsEnabled) toast("Turn the GPS on to beacon its position");
+        else if (g_config.beaconMode == BeaconMode::Fixed && g_config.fixedLat == 0 && g_config.fixedLon == 0)
+            toast("Set the position in Fixed position");
+    }, (int)g_config.beaconMode);
+}
+
+// Fixed position: latitude, longitude, altitude.
+struct {
+    lv_obj_t *lat, *lon, *alt;
+} s_fixed;
+
+void fixedSave() {
+    AppConfig next = g_config;
+    String err;
+    long alt = 0;
+    if (!fieldDouble(s_fixed.lat, "Latitude", next.fixedLat, err) ||
+        !fieldDouble(s_fixed.lon, "Longitude", next.fixedLon, err) ||
+        !fieldLong(s_fixed.alt, "Altitude", -1000, 100000, alt, err)) {
+        toast(err);
+        return;
+    }
+    next.fixedAltM = alt;
+    err = configValidate(next);
+    if (err.length()) {
+        toast(err);
+        return;
+    }
+    g_config = next;
+    configSave();
+    toast("Fixed position saved");
+}
+
+void openBeaconFixed() {
+    lv_group_t *grp;
+    lv_obj_t *scr = newScreen(LV_SYMBOL_GPS " Fixed position", &grp);
+    s_fixed.lat = formField(scr, grp, "Latitude (decimal degrees)", "42.12345", 12, String(g_config.fixedLat, 6));
+    s_fixed.lon = formField(scr, grp, "Longitude (decimal degrees)", "-83.12345", 12, String(g_config.fixedLon, 6));
+    s_fixed.alt = formField(scr, grp, "Altitude (m)", "0", 6, String(g_config.fixedAltM));
+    lv_textarea_set_accepted_chars(s_fixed.lat, "-.0123456789");
+    lv_textarea_set_accepted_chars(s_fixed.lon, "-.0123456789");
+    lv_textarea_set_accepted_chars(s_fixed.alt, "-0123456789");
+    formButton(scr, grp, LV_SYMBOL_GPS " Use GPS position", [](lv_event_t *) {
+        const GpsFix f = gpsFix();
+        if (!f.valid) {
+            toast("No GPS fix");
+            return;
+        }
+        lv_textarea_set_text(s_fixed.lat, String(f.lat, 6).c_str());
+        lv_textarea_set_text(s_fixed.lon, String(f.lon, 6).c_str());
+        if (f.hasAlt) lv_textarea_set_text(s_fixed.alt, String(lround(f.altM)).c_str());
+        toast("Filled in from the GPS; Save to keep it");
+    });
+    formButton(scr, grp, LV_SYMBOL_SAVE " Save", [](lv_event_t *) { fixedSave(); });
+    makeNote(scr, "Beaconed when the beacon is set to Fixed position. South and west are negative.");
+    lv_obj_add_event_cb(scr, [](lv_event_t *) { s_fixed = {}; }, LV_EVENT_DELETE, nullptr);
+    pushScreen(scr, grp);
+}
+
+// Beacon timing: the interval and SmartBeaconing.
+struct SmartField {
+    const char *label;
+    uint16_t SmartBeaconConfig::*value;
+};
+const SmartField kSmartFields[] = {
+    {"Slow rate (s)", &SmartBeaconConfig::slowRateS},
+    {"Fast rate (s)", &SmartBeaconConfig::fastRateS},
+    {"Slow speed (km/h)", &SmartBeaconConfig::slowSpeedKmh},
+    {"Fast speed (km/h)", &SmartBeaconConfig::fastSpeedKmh},
+    {"Min turn (\xC2\xB0)", &SmartBeaconConfig::minTurnDeg},
+    {"Turn slope", &SmartBeaconConfig::turnSlope},
+    {"Min turn time (s)", &SmartBeaconConfig::minTurnTimeS},
+};
+constexpr size_t kSmartFieldCount = sizeof kSmartFields / sizeof kSmartFields[0];
+
+struct {
+    lv_obj_t *interval, *smart, *fields[kSmartFieldCount];
+} s_timing;
+
+void timingSave() {
+    AppConfig next = g_config;
+    String err;
+    long v;
+    if (!fieldLong(s_timing.interval, "Interval", 0, 65535, v, err)) {
+        toast(err);
+        return;
+    }
+    next.beaconIntervalS = (uint16_t)v;
+    next.smart.enabled = isChecked(s_timing.smart);
+    for (size_t i = 0; i < kSmartFieldCount; i++) {
+        if (!fieldLong(s_timing.fields[i], kSmartFields[i].label, 0, 65535, v, err)) {
+            toast(err);
+            return;
+        }
+        next.smart.*kSmartFields[i].value = (uint16_t)v;
+    }
+    err = configValidate(next);
+    if (err.length()) {
+        toast(err);
+        return;
+    }
+    g_config = next;
+    configSave();   // the beacon service reads it live
+    toast("Beacon timing saved");
+}
+
+void openBeaconTiming() {
+    lv_group_t *grp;
+    lv_obj_t *scr = newScreen(LV_SYMBOL_LOOP " Beacon timing", &grp);
+    s_timing.interval = formField(scr, grp, "Interval (s), without SmartBeaconing", "600", 5,
+                                  String(g_config.beaconIntervalS));
+    lv_textarea_set_accepted_chars(s_timing.interval, "0123456789");
+    s_timing.smart = formCheckbox(scr, grp, "SmartBeaconing (GPS)", g_config.smart.enabled);
+    for (size_t i = 0; i < kSmartFieldCount; i++) {
+        s_timing.fields[i] = formField(scr, grp, kSmartFields[i].label, "", 5, String(g_config.smart.*kSmartFields[i].value));
+        lv_textarea_set_accepted_chars(s_timing.fields[i], "0123456789");
+    }
+    formButton(scr, grp, LV_SYMBOL_SAVE " Save", [](lv_event_t *) { timingSave(); });
+    makeNote(scr, "SmartBeaconing beacons more often when moving fast or turning. A fixed position, or GPS without "
+                  "SmartBeaconing, beacons every interval.");
+    lv_obj_add_event_cb(scr, [](lv_event_t *) { s_timing = {}; }, LV_EVENT_DELETE, nullptr);
+    pushScreen(scr, grp);
 }
 
 void openGps() {
@@ -2028,7 +2225,14 @@ void openGps() {
                           g_config.gpsEnabled ? "Turn GPS off" : "Turn GPS on");
     });
     lv_label_set_text(lv_obj_get_child(gb, -1), g_config.gpsEnabled ? "Turn GPS off" : "Turn GPS on");
-    lv_obj_add_event_cb(scr, [](lv_event_t *) { s_gpsInfo = nullptr; }, LV_EVENT_DELETE, nullptr);
+    s_gpsBeaconItem = addItem(list, grp, LV_SYMBOL_GPS, "", [](lv_event_t *) { openBeaconModeChoice(); });
+    setItemText(s_gpsBeaconItem, beaconItemText());
+    addItem(list, grp, LV_SYMBOL_HOME, "Fixed position", [](lv_event_t *) { openBeaconFixed(); });
+    addItem(list, grp, LV_SYMBOL_LOOP, "Beacon timing", [](lv_event_t *) { openBeaconTiming(); });
+    lv_obj_add_event_cb(scr, [](lv_event_t *) {
+        s_gpsInfo = nullptr;
+        s_gpsBeaconItem = nullptr;
+    }, LV_EVENT_DELETE, nullptr);
     pushScreen(scr, grp, refreshGps);
 }
 
@@ -2036,7 +2240,7 @@ void openGps() {
 // ── Wi-Fi ────────────────────────────────────────────────────────────────────
 
 struct {
-    lv_obj_t *info, *list, *ap, *scan;
+    lv_obj_t *info, *list, *ap, *scan, *host;
     lv_group_t *grp;
     std::vector<WifiNetwork> shown;
     bool wasScanning;
@@ -2127,6 +2331,7 @@ void rebuildWifiList(bool scanning) {
 
 void refreshWifi() {
     if (!s_wifi.info) return;
+    setItemText(s_wifi.host, "Hostname: " + g_config.hostname);
     const WifiStatus w = wifiStatus();
     if (!w.enabled) {
         lv_label_set_text(s_wifi.info, "Wi-Fi is off: no network, no setup AP and no web config.");
@@ -2175,6 +2380,52 @@ void wifiScanUi() {
     rebuildWifiList(true);
 }
 
+lv_obj_t *s_hostTa;
+
+void hostnameSave() {
+    AppConfig next = g_config;
+    next.hostname = lv_textarea_get_text(s_hostTa);
+    next.hostname.trim();
+    for (char ch : next.hostname) {
+        if (!isalnum((unsigned char)ch) && ch != '-') {
+            toast("Hostname: letters, digits and hyphens only");
+            return;
+        }
+    }
+    if (next.hostname.startsWith("-") || next.hostname.endsWith("-")) {
+        toast("Hostname can't start or end with a hyphen");
+        return;
+    }
+    const String err = configValidate(next);
+    if (err.length()) {
+        toast(err);
+        return;
+    }
+    if (next.hostname != g_config.hostname) {
+        g_config = next;
+        configSave();
+        // Reconnecting applies the new name (DHCP and mDNS).
+        if (g_config.wifiEnabled && wifiStatus().staConfigured) {
+            wifiApplyConfig();
+            toast("Hostname saved, reconnecting to Wi-Fi");
+        } else {
+            toast("Hostname saved");
+        }
+    }
+    s_pendingNav = Nav::Back;
+}
+
+void openHostname() {
+    lv_group_t *grp;
+    lv_obj_t *scr = newScreen(LV_SYMBOL_WIFI " Hostname", &grp);
+    s_hostTa = formField(scr, grp, "Hostname", "platy-aprs", 32, g_config.hostname);
+    lv_textarea_set_accepted_chars(s_hostTa, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-");
+    lv_obj_add_event_cb(s_hostTa, [](lv_event_t *) { hostnameSave(); }, LV_EVENT_READY, nullptr);
+    formButton(scr, grp, LV_SYMBOL_SAVE " Save", [](lv_event_t *) { hostnameSave(); });
+    makeNote(scr, "The web config is at http://<hostname>.local on your network. Letters, digits and hyphens.");
+    pushScreen(scr, grp);
+}
+
 // Shows the on/off state on the toggle and hides what needs the radio on.
 void wifiShowEnabled(lv_obj_t *onOff) {
     const bool on = g_config.wifiEnabled;
@@ -2216,6 +2467,7 @@ void openWifi(bool scan) {
         refreshWifi();
     });
     s_wifi.scan = addItem(ctl, grp, LV_SYMBOL_REFRESH, EL("Scan for networks", "Scan"), [](lv_event_t *) { wifiScanUi(); });
+    s_wifi.host = addItem(ctl, grp, LV_SYMBOL_EDIT, "", [](lv_event_t *) { openHostname(); });
     // Natural height, so the screen scrolls past the controls to the networks.
     s_wifi.list = makeList(scr);
     lv_obj_set_height(s_wifi.list, LV_SIZE_CONTENT);
@@ -2360,6 +2612,66 @@ void refreshTnc() {
     }
 }
 
+// KISS service and characteristic UUIDs, for TNCs that don't use the defaults.
+struct {
+    lv_obj_t *service, *write, *notify;
+} s_tncAdv;
+
+// 16-, 32- or 128-bit (8-4-4-4-12) UUID.
+bool uuidValid(const String &u) {
+    const size_t n = u.length();
+    if (n != 4 && n != 8 && n != 36) return false;
+    for (size_t i = 0; i < n; i++) {
+        const bool dash = n == 36 && (i == 8 || i == 13 || i == 18 || i == 23);
+        if (dash ? u[i] != '-' : !isxdigit((unsigned char)u[i])) return false;
+    }
+    return true;
+}
+
+void tncAdvSave() {
+    AppConfig next = g_config;
+    lv_obj_t *const tas[] = {s_tncAdv.service, s_tncAdv.write, s_tncAdv.notify};
+    String *const vals[] = {&next.tncServiceUuid, &next.tncWriteUuid, &next.tncNotifyUuid};
+    for (int i = 0; i < 3; i++) {
+        *vals[i] = lv_textarea_get_text(tas[i]);
+        vals[i]->trim();
+        if (!uuidValid(*vals[i])) {
+            toast("Invalid UUID: use 0000 or 00000000-0000-0000-0000-000000000000 form");
+            return;
+        }
+    }
+    const String err = configValidate(next);
+    if (err.length()) {
+        toast(err);
+        return;
+    }
+    g_config = next;
+    configSave();
+    g_ble.reconfigure();
+    toast("TNC UUIDs saved");
+}
+
+void openTncAdvanced() {
+    lv_group_t *grp;
+    lv_obj_t *scr = newScreen("TNC " LV_SYMBOL_BLUETOOTH " UUIDs", &grp);
+    constexpr const char *kHex = "0123456789abcdefABCDEF-";
+    s_tncAdv.service = formField(scr, grp, "KISS service UUID", "", 36, g_config.tncServiceUuid);
+    s_tncAdv.write = formField(scr, grp, "Write characteristic UUID", "", 36, g_config.tncWriteUuid);
+    s_tncAdv.notify = formField(scr, grp, "Notify characteristic UUID", "", 36, g_config.tncNotifyUuid);
+    for (lv_obj_t *ta : {s_tncAdv.service, s_tncAdv.write, s_tncAdv.notify}) lv_textarea_set_accepted_chars(ta, kHex);
+    formButton(scr, grp, LV_SYMBOL_SAVE " Save", [](lv_event_t *) { tncAdvSave(); });
+    formButton(scr, grp, LV_SYMBOL_REFRESH " Defaults", [](lv_event_t *) {
+        const AppConfig d{};
+        lv_textarea_set_text(s_tncAdv.service, d.tncServiceUuid.c_str());
+        lv_textarea_set_text(s_tncAdv.write, d.tncWriteUuid.c_str());
+        lv_textarea_set_text(s_tncAdv.notify, d.tncNotifyUuid.c_str());
+        toast("Defaults filled in; Save to keep them");
+    });
+    makeNote(scr, "The defaults work for Mobilinkd TNC3/TNC4 and Vero VR-N76 / VR-N7600.");
+    lv_obj_add_event_cb(scr, [](lv_event_t *) { s_tncAdv = {}; }, LV_EVENT_DELETE, nullptr);
+    pushScreen(scr, grp);
+}
+
 void openTnc() {
     lv_group_t *grp;
     lv_obj_t *scr = newScreen("TNC " LV_SYMBOL_BLUETOOTH, &grp);
@@ -2411,6 +2723,7 @@ void openTnc() {
         g_ble.reconfigure();
     }, LV_EVENT_VALUE_CHANGED, nullptr);
     lv_group_add_obj(grp, rc);
+    formButton(scr, grp, LV_SYMBOL_SETTINGS " Advanced (UUIDs)", [](lv_event_t *) { openTncAdvanced(); });
 
     buildBonds(scr, grp);
     // Scan results go last, matching their place in the focus order.
@@ -2426,16 +2739,18 @@ void openTnc() {
 // The LoRa APRS standard (OE5BPA): 433.775 MHz, SF12, BW125, CR4/5.
 constexpr float kLoraStdFreqMhz = 433.775f, kLoraStdBwKhz = 125.0f;
 constexpr uint8_t kLoraStdSf = 12, kLoraStdCr = 5;
-constexpr int8_t kLoraPowers[] = {10, 14, 17, 20, 22};
-constexpr size_t kLoraPowerCount = sizeof kLoraPowers / sizeof kLoraPowers[0];
+constexpr float kLoraBws[] = {62.5f, 125.0f, 250.0f, 500.0f};
+constexpr size_t kLoraBwCount = sizeof kLoraBws / sizeof kLoraBws[0];
 
 bool loraIsStandard() {
     return fabsf(g_config.loraFreqMhz - kLoraStdFreqMhz) < 0.0005f && g_config.loraSf == kLoraStdSf &&
            fabsf(g_config.loraBwKhz - kLoraStdBwKhz) < 0.05f && g_config.loraCr == kLoraStdCr;
 }
 
+String loraBwText(float bw) { return String(bw, bw == 62.5f ? 1 : 0); }
+
 struct {
-    lv_obj_t *info;
+    lv_obj_t *info, *std;
 } s_lora;
 
 void refreshLora() {
@@ -2451,14 +2766,89 @@ void refreshLora() {
         t = "Off. Turn it on in Settings > Connections.";
     }
     t += "\n" + String(g_config.loraFreqMhz, 3) + " MHz  SF" + String(g_config.loraSf) + "  BW" +
-         String(g_config.loraBwKhz, 0) + "  CR4/" + String(g_config.loraCr);
-    lv_label_set_text(s_lora.info, t.c_str());
+         loraBwText(g_config.loraBwKhz) + "  CR4/" + String(g_config.loraCr);
+    if (strcmp(lv_label_get_text(s_lora.info), t.c_str())) lv_label_set_text(s_lora.info, t.c_str());
+    // Offered once the settings differ from the standard (e.g. after Frequency & modulation).
+    const bool std = loraIsStandard();
+    if (!std && lv_obj_is_hidden(s_lora.std)) lv_obj_set_hidden(s_lora.std, false);
+    if (std != lv_obj_has_state(s_lora.std, LV_STATE_DISABLED)) lv_obj_set_disabled(s_lora.std, std);
 }
 
 const char *loraPowerLabel() {
     static char buf[24];
     snprintf(buf, sizeof buf, "TX power: %d dBm", g_config.loraPowerDbm);
     return buf;
+}
+
+void openLoraPowerSlider(lv_obj_t *item);   // after the slider code
+
+// Frequency and modulation. The choices are kept here until Save.
+struct {
+    lv_obj_t *freq, *sf, *bw, *cr;
+    uint8_t sfV, crV;
+    float bwV;
+} s_loraForm;
+
+void loraFormLabels() {
+    setItemText(s_loraForm.sf, "Spreading factor: SF" + String(s_loraForm.sfV));
+    setItemText(s_loraForm.bw, "Bandwidth: " + loraBwText(s_loraForm.bwV) + " kHz");
+    setItemText(s_loraForm.cr, "Coding rate: 4/" + String(s_loraForm.crV));
+}
+
+void loraFormSave() {
+    AppConfig next = g_config;
+    String err;
+    double f;
+    if (!fieldDouble(s_loraForm.freq, "Frequency", f, err)) {
+        toast(err);
+        return;
+    }
+    next.loraFreqMhz = (float)f;
+    next.loraSf = s_loraForm.sfV;
+    next.loraBwKhz = s_loraForm.bwV;
+    next.loraCr = s_loraForm.crV;
+    err = configValidate(next);
+    if (err.length()) {
+        toast(err);
+        return;
+    }
+    g_config = next;
+    configSave();
+    g_lora.reconfigure();
+    toast("LoRa settings saved");
+}
+
+void openLoraRadio() {
+    lv_group_t *grp;
+    lv_obj_t *scr = newScreen(LV_SYMBOL_AUDIO " LoRa radio", &grp);
+    s_loraForm.sfV = g_config.loraSf;
+    s_loraForm.bwV = g_config.loraBwKhz;
+    s_loraForm.crV = g_config.loraCr;
+    s_loraForm.freq = formField(scr, grp, "Frequency (MHz)", "433.775", 8, String(g_config.loraFreqMhz, 3));
+    lv_textarea_set_accepted_chars(s_loraForm.freq, ".0123456789");
+    lv_obj_t *list = makeListBox(scr);
+    lv_obj_set_size(list, lv_pct(100), LV_SIZE_CONTENT);
+    // Each press steps to the next value.
+    s_loraForm.sf = addItem(list, grp, LV_SYMBOL_SHUFFLE, "", [](lv_event_t *) {
+        s_loraForm.sfV = s_loraForm.sfV >= 12 || s_loraForm.sfV < 7 ? 7 : s_loraForm.sfV + 1;
+        loraFormLabels();
+    });
+    s_loraForm.bw = addItem(list, grp, LV_SYMBOL_SHUFFLE, "", [](lv_event_t *) {
+        size_t i = 0;
+        while (i < kLoraBwCount && kLoraBws[i] <= s_loraForm.bwV) i++;
+        s_loraForm.bwV = kLoraBws[i < kLoraBwCount ? i : 0];
+        loraFormLabels();
+    });
+    s_loraForm.cr = addItem(list, grp, LV_SYMBOL_SHUFFLE, "", [](lv_event_t *) {
+        s_loraForm.crV = s_loraForm.crV >= 8 || s_loraForm.crV < 5 ? 5 : s_loraForm.crV + 1;
+        loraFormLabels();
+    });
+    loraFormLabels();
+    formButton(scr, grp, LV_SYMBOL_SAVE " Save", [](lv_event_t *) { loraFormSave(); });
+    makeNote(scr, "Every station must use the same settings to hear each other. LoRa APRS standard: 433.775 MHz, "
+                  "SF12, BW125, CR4/5.");
+    lv_obj_add_event_cb(scr, [](lv_event_t *) { s_loraForm = {}; }, LV_EVENT_DELETE, nullptr);
+    pushScreen(scr, grp);
 }
 
 void openLora() {
@@ -2470,31 +2860,27 @@ void openLora() {
     lv_obj_t *list = makeList(scr);
     lv_obj_set_height(list, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(list, 0);
-    // Steps through the power choices; the label shows the current one.
     lv_obj_t *pw = addItem(list, grp, LV_SYMBOL_UPLOAD, "", [](lv_event_t *e) {
-        size_t i = 0;
-        while (i < kLoraPowerCount && kLoraPowers[i] <= g_config.loraPowerDbm) i++;
-        g_config.loraPowerDbm = kLoraPowers[i < kLoraPowerCount ? i : 0];
-        configSave();
-        g_lora.reconfigure();
-        lv_label_set_text(lv_obj_get_child((lv_obj_t *)lv_event_get_target(e), 1), loraPowerLabel());
+        openLoraPowerSlider((lv_obj_t *)lv_event_get_target(e));
     });
     lv_label_set_text(lv_obj_get_child(pw, 1), loraPowerLabel());
-    if (!loraIsStandard()) {
-        addItem(list, grp, LV_SYMBOL_REFRESH, "Use the LoRa APRS standard", [](lv_event_t *e) {
-            g_config.loraFreqMhz = kLoraStdFreqMhz;
-            g_config.loraSf = kLoraStdSf;
-            g_config.loraBwKhz = kLoraStdBwKhz;
-            g_config.loraCr = kLoraStdCr;
-            configSave();
-            g_lora.reconfigure();
-            lv_obj_set_disabled((lv_obj_t *)lv_event_get_target(e), true);
-            toast("LoRa set to 433.775 MHz");
-        });
-    }
-    makeNote(scr, "LoRa uses the LoRa APRS standard: 433.775 MHz, SF12, BW125, CR4/5. Another frequency can be set "
-                  "in the web config (Radio tab).");
-    lv_obj_add_event_cb(scr, [](lv_event_t *) { s_lora.info = nullptr; }, LV_EVENT_DELETE, nullptr);
+    addItem(list, grp, LV_SYMBOL_SETTINGS, EL("Frequency & modulation", "Frequency"), [](lv_event_t *) {
+        openLoraRadio();
+    });
+    s_lora.std = addItem(list, grp, LV_SYMBOL_REFRESH, "Use the LoRa APRS standard", [](lv_event_t *) {
+        g_config.loraFreqMhz = kLoraStdFreqMhz;
+        g_config.loraSf = kLoraStdSf;
+        g_config.loraBwKhz = kLoraStdBwKhz;
+        g_config.loraCr = kLoraStdCr;
+        configSave();
+        g_lora.reconfigure();
+        refreshLora();
+        toast("LoRa set to 433.775 MHz");
+    });
+    lv_obj_set_hidden(s_lora.std, loraIsStandard());
+    makeNote(scr, "The LoRa APRS standard is 433.775 MHz, SF12, BW125, CR4/5. Change it in Frequency & modulation "
+                  "only to match your local network.");
+    lv_obj_add_event_cb(scr, [](lv_event_t *) { s_lora = {}; }, LV_EVENT_DELETE, nullptr);
     refreshLora();
     pushScreen(scr, grp, refreshLora);
 }
@@ -2502,7 +2888,7 @@ void openLora() {
 // ── APRS-IS ──────────────────────────────────────────────────────────────────
 
 struct {
-    lv_obj_t *info, *server, *port, *filter, *passcode;
+    lv_obj_t *info, *server, *port, *filter, *passcode, *rfToIs, *isToRf, *digi;
 } s_aprsIs;
 
 void refreshAprsIs() {
@@ -2520,16 +2906,6 @@ void refreshAprsIs() {
     lv_label_set_text(s_aprsIs.info, t.c_str());
 }
 
-lv_obj_t *aprsIsField(lv_obj_t *scr, lv_group_t *grp, const char *label, const char *placeholder, uint32_t maxLen,
-                      const String &value) {
-    lv_obj_t *l = lv_label_create(scr);
-    lv_obj_set_style_text_font(l, uiFont(12), 0);
-    lv_label_set_text(l, label);
-    lv_obj_t *ta = makeInput(scr, grp, placeholder, maxLen);
-    lv_textarea_set_text(ta, value.c_str());
-    return ta;
-}
-
 void aprsIsSave() {
     AppConfig next = g_config;
     next.aprsIsServer = lv_textarea_get_text(s_aprsIs.server);
@@ -2540,6 +2916,9 @@ void aprsIsSave() {
     next.aprsIsFilter.trim();
     const char *pc = lv_textarea_get_text(s_aprsIs.passcode);
     next.aprsIsPasscode = *pc ? atoi(pc) : -1;
+    next.igateRfToIs = isChecked(s_aprsIs.rfToIs);
+    next.igateIsToRfMsgs = isChecked(s_aprsIs.isToRf);
+    next.digiEnabled = isChecked(s_aprsIs.digi);
     const String err = configValidate(next);
     if (err.length()) {
         toast(err);
@@ -2556,13 +2935,16 @@ void openAprsIs() {
     s_aprsIs.info = lv_label_create(scr);
     lv_obj_set_width(s_aprsIs.info, lv_pct(100));
     lv_label_set_long_mode(s_aprsIs.info, LV_LABEL_LONG_WRAP);
-    s_aprsIs.server = aprsIsField(scr, grp, "Server", "rotate.aprs2.net", 64, g_config.aprsIsServer);
-    s_aprsIs.port = aprsIsField(scr, grp, "Port", "14580", 5, String(g_config.aprsIsPort));
+    s_aprsIs.server = formField(scr, grp, "Server", "rotate.aprs2.net", 64, g_config.aprsIsServer);
+    s_aprsIs.port = formField(scr, grp, "Port", "14580", 5, String(g_config.aprsIsPort));
     lv_textarea_set_accepted_chars(s_aprsIs.port, "0123456789");
-    s_aprsIs.filter = aprsIsField(scr, grp, "Filter", "m/50", 96, g_config.aprsIsFilter);
-    s_aprsIs.passcode = aprsIsField(scr, grp, "Passcode (blank: from callsign)", "from callsign", 5,
+    s_aprsIs.filter = formField(scr, grp, "Filter", "m/50", 96, g_config.aprsIsFilter);
+    s_aprsIs.passcode = formField(scr, grp, "Passcode (blank: from callsign)", "from callsign", 5,
                                     g_config.aprsIsPasscode >= 0 ? String(g_config.aprsIsPasscode) : String());
     lv_textarea_set_accepted_chars(s_aprsIs.passcode, "0123456789");
+    s_aprsIs.rfToIs = formCheckbox(scr, grp, "Gate RF to APRS-IS", g_config.igateRfToIs);
+    s_aprsIs.isToRf = formCheckbox(scr, grp, "Gate messages to RF", g_config.igateIsToRfMsgs);
+    s_aprsIs.digi = formCheckbox(scr, grp, "Digipeater (WIDE1-1)", g_config.digiEnabled);
     lv_obj_t *b = lv_button_create(scr);
     lv_label_set_text(lv_label_create(b), LV_SYMBOL_SAVE " Save");
     lv_obj_add_event_cb(b, [](lv_event_t *) { aprsIsSave(); }, LV_EVENT_CLICKED, nullptr);
@@ -2608,15 +2990,15 @@ void stationSave() {
 void openStation() {
     lv_group_t *grp;
     lv_obj_t *scr = newScreen(LV_SYMBOL_HOME " Station", &grp);
-    s_station.call = aprsIsField(scr, grp, "Callsign", "N0CALL", 6, g_config.callsign);
+    s_station.call = formField(scr, grp, "Callsign", "N0CALL", 6, g_config.callsign);
     lv_textarea_set_accepted_chars(s_station.call, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789");
-    s_station.ssid = aprsIsField(scr, grp, "SSID (0-15, 0 = none)", "0", 2, String(g_config.ssid));
+    s_station.ssid = formField(scr, grp, "SSID (0-15, 0 = none)", "0", 2, String(g_config.ssid));
     lv_textarea_set_accepted_chars(s_station.ssid, "0123456789");
-    s_station.symTable = aprsIsField(scr, grp, "Symbol table (/ or \\, or an overlay)", "/", 1,
+    s_station.symTable = formField(scr, grp, "Symbol table (/ or \\, or an overlay)", "/", 1,
                                      String(g_config.symbolTable));
-    s_station.symCode = aprsIsField(scr, grp, "Symbol code", ">", 1, String(g_config.symbolCode));
-    s_station.comment = aprsIsField(scr, grp, "Comment", "Platy APRS", 43, g_config.comment);
-    s_station.path = aprsIsField(scr, grp, "Path", "WIDE1-1,WIDE2-1", 64, g_config.path);
+    s_station.symCode = formField(scr, grp, "Symbol code", ">", 1, String(g_config.symbolCode));
+    s_station.comment = formField(scr, grp, "Comment", "Platy APRS", 43, g_config.comment);
+    s_station.path = formField(scr, grp, "Path", "WIDE1-1,WIDE2-1", 64, g_config.path);
     lv_obj_t *b = lv_button_create(scr);
     lv_label_set_text(lv_label_create(b), LV_SYMBOL_SAVE " Save");
     lv_obj_add_event_cb(b, [](lv_event_t *) { stationSave(); }, LV_EVENT_CLICKED, nullptr);
@@ -2692,7 +3074,8 @@ void kissSave() {
 void openKiss() {
     lv_group_t *grp;
     lv_obj_t *scr = newScreen(LV_SYMBOL_SHUFFLE " KISS TNC", &grp);
-    s_kiss.serial = (rfLinkIsKissHost(g_config.rfLink) ? g_config.rfLink : s_kissKind) == RfLink::KissSerial;
+    s_kiss.serial = HAS_KISS_SERIAL &&
+                    (rfLinkIsKissHost(g_config.rfLink) ? g_config.rfLink : s_kissKind) == RfLink::KissSerial;
     s_kiss.info = lv_label_create(scr);
     lv_obj_set_width(s_kiss.info, lv_pct(100));
     lv_label_set_long_mode(s_kiss.info, LV_LABEL_LONG_WRAP);
@@ -2702,12 +3085,13 @@ void openKiss() {
         s_kiss.serial = !s_kiss.serial;
         kissShowKind();
     }, LV_EVENT_CLICKED, nullptr);
-    lv_group_add_obj(grp, s_kiss.kind);
-    s_kiss.host = aprsIsField(scr, grp, "Host", "localhost", 64, g_config.kissHost);
-    s_kiss.port = aprsIsField(scr, grp, "Port", "8001", 5, String(g_config.kissPort));
+    if (HAS_KISS_SERIAL) lv_group_add_obj(grp, s_kiss.kind);
+    else lv_obj_add_flag(s_kiss.kind, LV_OBJ_FLAG_HIDDEN);   // TCP only
+    s_kiss.host = formField(scr, grp, "Host", "localhost", 64, g_config.kissHost);
+    s_kiss.port = formField(scr, grp, "Port", "8001", 5, String(g_config.kissPort));
     lv_textarea_set_accepted_chars(s_kiss.port, "0123456789");
-    s_kiss.device = aprsIsField(scr, grp, "Serial device", "/dev/ttyUSB0", 64, g_config.kissDevice);
-    s_kiss.baud = aprsIsField(scr, grp, "Baud", "9600", 6, String(g_config.kissBaud));
+    s_kiss.device = formField(scr, grp, "Serial device", "/dev/ttyUSB0", 64, g_config.kissDevice);
+    s_kiss.baud = formField(scr, grp, "Baud", "9600", 6, String(g_config.kissBaud));
     lv_textarea_set_accepted_chars(s_kiss.baud, "0123456789");
     lv_obj_t *b = lv_button_create(scr);
     lv_label_set_text(lv_label_create(b), LV_SYMBOL_SAVE " Save");
@@ -2815,6 +3199,7 @@ void openConnections() {
     for (int k = 0; k < kConnCount; k++) {
         if (!HAS_BLE && k == kConnTnc) continue;
         if (!HAS_KISS_HOST && k == kConnKiss) continue;
+        if (!HAS_LORA && k == kConnLora) continue;
         // [switch] [Name ........ state >]: the switch turns it on/off, the button opens its settings.
         lv_obj_t *row = lv_obj_create(box);
         lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
@@ -2887,7 +3272,7 @@ void backupToSdNow() {
     String name, err;
     if (backupSaveToSd(false, name, err))
         openPlaceholder("Backup", ("Saved to SD card:\n/platy/backups/" + name +
-                                   "\n\nPasswords are not included. Restore from the web config (Device tab).")
+                                   "\n\nPasswords are not included. Restore it from Settings > System or the web config.")
                                       .c_str());
     else openPlaceholder("Backup", ("Backup failed: " + err).c_str());
 }
@@ -3227,6 +3612,7 @@ struct SliderSpec {
     void (*set)(int32_t pos);            // apply a position (within min..max)
     String (*valueText)();               // shown above the slider
     void (*itemLabel)(lv_obj_t *item);   // the Settings item's text
+    void (*done)() = nullptr;            // after closing and saving
 };
 
 struct {
@@ -3322,7 +3708,20 @@ void closeSlider() {
     lv_group_set_default(g);
     lv_indev_set_group(keyboardIndev(), g);
     if (item) spec->itemLabel(item);
+    if (spec->done) spec->done();
 }
+
+// LoRa TX power, -9 to 22 dBm; the radio takes it when the slider closes.
+const SliderSpec kLoraPowerSlider = {
+    LV_SYMBOL_UPLOAD " TX power", -9, 22, 1,
+    []() -> int32_t { return g_config.loraPowerDbm; },
+    [](int32_t dbm) { g_config.loraPowerDbm = (int8_t)dbm; },
+    []() -> String { return String(g_config.loraPowerDbm) + " dBm"; },
+    [](lv_obj_t *item) { lv_label_set_text(lv_obj_get_child(item, 1), loraPowerLabel()); },
+    []() { g_lora.reconfigure(); },
+};
+
+void openLoraPowerSlider(lv_obj_t *item) { openSlider(item, kLoraPowerSlider); }
 
 // Brightness: not on e-paper, whose frontlight stays off.
 constexpr int kBrightnessMin = 10, kBrightnessStep = 25;
@@ -3384,19 +3783,69 @@ lv_obj_t *s_textSizeItem = nullptr;
 lv_obj_t *s_accentItem = nullptr;
 lv_obj_t **s_refocusItem = &s_themeItem;   // which item Settings reopens on after a rebuild
 Orientation s_appliedOrient = Orientation::Landscape;
+bool s_orientLabelDirty = false;   // Auto turned on/off from Settings
 
 
 #if !HAS_EINK
-// The accent presets as swatches: each option button in its own colour. Custom
-// colours are set from the web config.
+// Any colour as #RRGGBB, with the button text colour.
+struct {
+    lv_obj_t *hex, *light;
+} s_accentForm;
+
+void accentCustomSave() {
+    String hex = lv_textarea_get_text(s_accentForm.hex);
+    hex.trim();
+    if (hex.startsWith("#")) hex.remove(0, 1);
+    bool ok = hex.length() == 6;
+    for (size_t i = 0; ok && i < hex.length(); i++) ok = isxdigit((unsigned char)hex[i]);
+    if (!ok) {
+        toast("Enter a colour as #RRGGBB, e.g. #1E88E5");
+        return;
+    }
+    const uint32_t rgb = strtoul(hex.c_str(), nullptr, 16);
+    const bool light = isChecked(s_accentForm.light);
+    if (rgb == g_config.accentColor && light == g_config.accentLightText) {
+        s_pendingNav = Nav::Back;
+        return;
+    }
+    // uiLoop() sees the change and rebuilds the UI in the new colour.
+    g_config.accentColor = rgb;
+    g_config.accentLightText = light;
+    configSave();
+    s_themeFromSettings = true;
+    s_refocusItem = &s_accentItem;
+}
+
+void openAccentCustom() {
+    lv_group_t *grp;
+    lv_obj_t *scr = newScreen(LV_SYMBOL_TINT " Custom color", &grp);
+    char cur[8];
+    snprintf(cur, sizeof cur, "#%06lX", (unsigned long)(g_config.accentColor & 0xFFFFFF));
+    s_accentForm.hex = formField(scr, grp, "Hex colour (#RRGGBB)", "#1E88E5", 7, cur);
+    lv_textarea_set_accepted_chars(s_accentForm.hex, "#0123456789abcdefABCDEF");
+    lv_obj_add_event_cb(s_accentForm.hex, [](lv_event_t *) { accentCustomSave(); }, LV_EVENT_READY, nullptr);
+    s_accentForm.light = formCheckbox(scr, grp, "White button text", g_config.accentLightText);
+    formButton(scr, grp, LV_SYMBOL_SAVE " Save", [](lv_event_t *) { accentCustomSave(); });
+    makeNote(scr, "Unchecked: black text on the buttons.");
+    lv_obj_add_event_cb(scr, [](lv_event_t *) { s_accentForm = {}; }, LV_EVENT_DELETE, nullptr);
+    pushScreen(scr, grp);
+}
+
+// The accent presets as swatches: each option button in its own colour, then
+// Custom... for any colour.
 void openAccentChoice() {
     static ChoiceOpt opts[16];
-    int focus = 0;
+    int focus = kAccentPresetCount;   // Custom...
     for (int i = 0; i < kAccentPresetCount; i++) {
         opts[i] = {kAccentPresets[i].name, false};
         if (kAccentPresets[i].rgb == g_config.accentColor) focus = i;
     }
-    openChoice("Accent color", nullptr, opts, kAccentPresetCount, [](int pick) {
+    opts[kAccentPresetCount] = {"Custom...", false};
+    openChoice("Accent color", nullptr, opts, kAccentPresetCount + 1, [](int pick) {
+        if (pick == kAccentPresetCount) {
+            openAccentCustom();
+            return;
+        }
         const uint32_t rgb = kAccentPresets[pick].rgb;
         if (rgb == g_config.accentColor) return;
         // uiLoop() sees the change and rebuilds the UI in the new colour.
@@ -3422,6 +3871,180 @@ void openAccentChoice() {
 }
 #endif
 
+// ── System: units, time zone, web password, SD card ─────────────────────────
+
+struct {
+    lv_obj_t *units, *tz, *pass, *log, *logIs;
+} s_sys;
+
+void refreshSystem() {
+    if (!s_sys.units) return;
+    setItemText(s_sys.units, g_config.units == Units::Metric ? "Units: Metric" : "Units: Imperial");
+    setItemText(s_sys.tz, String(EL("Time zone: ", "TZ: ")) + tzLabel(g_config.timezone));
+    setItemText(s_sys.pass, g_config.adminPassword.length() ? "Web password: Set" : "Web password: None");
+    if (s_sys.log) {
+        setItemText(s_sys.log, g_config.sdLog ? EL("SD packet log: On", "SD log: On") : EL("SD packet log: Off", "SD log: Off"));
+        setItemText(s_sys.logIs, g_config.sdLogIs ? EL("Log APRS-IS packets: On", "Log IS: On")
+                                                  : EL("Log APRS-IS packets: Off", "Log IS: Off"));
+    }
+}
+
+void applyTimezone() {
+    setenv("TZ", g_config.timezone.c_str(), 1);
+    tzset();
+    updateStatusBar();
+}
+
+lv_obj_t *s_tzTa;
+
+void tzCustomSave() {
+    String tz = lv_textarea_get_text(s_tzTa);
+    tz.trim();
+    if (tz.length() < 3 || tz.indexOf(' ') >= 0) {
+        toast("Enter a POSIX TZ string, e.g. EST5EDT,M3.2.0,M11.1.0");
+        return;
+    }
+    g_config.timezone = tz;
+    configSave();
+    applyTimezone();
+    toast("Time zone saved");
+    s_pendingNav = Nav::Back;
+}
+
+void openTzCustom() {
+    lv_group_t *grp;
+    lv_obj_t *scr = newScreen(LV_SYMBOL_LOOP " Time zone", &grp);
+    s_tzTa = formField(scr, grp, "POSIX TZ string", "EST5EDT,M3.2.0,M11.1.0", 64, g_config.timezone);
+    lv_obj_add_event_cb(s_tzTa, [](lv_event_t *) { tzCustomSave(); }, LV_EVENT_READY, nullptr);
+    formButton(scr, grp, LV_SYMBOL_SAVE " Save", [](lv_event_t *) { tzCustomSave(); });
+    makeNote(scr, "Name, hours west of UTC, then the daylight-saving rule. US Eastern: EST5EDT,M3.2.0,M11.1.0. "
+                  "Central Europe: CET-1CEST,M3.5.0,M10.5.0/3.");
+    pushScreen(scr, grp);
+}
+
+void openTzChoice() {
+    static ChoiceOpt opts[32];
+    const int n = std::min(kTzPresetCount, 31);
+    int focus = n;   // Custom...
+    for (int i = 0; i < n; i++) {
+        opts[i] = {kTzPresets[i].name, false};
+        if (g_config.timezone == kTzPresets[i].tz) focus = i;
+    }
+    opts[n] = {"Custom...", false};
+    openChoice("Time zone", nullptr, opts, n + 1, [](int pick) {
+        if (pick >= std::min(kTzPresetCount, 31)) {
+            openTzCustom();
+            return;
+        }
+        g_config.timezone = kTzPresets[pick].tz;
+        configSave();
+        applyTimezone();
+        refreshSystem();
+    }, focus);
+}
+
+struct {
+    lv_obj_t *ta, *show;
+} s_adminPw;
+
+void adminPwSave() {
+    const String pw = lv_textarea_get_text(s_adminPw.ta);
+    if (pw != g_config.adminPassword) {
+        g_config.adminPassword = pw;
+        configSave();
+        toast(pw.length() ? "Web password set" : "Web password removed");
+    }
+    s_pendingNav = Nav::Back;
+}
+
+void openAdminPassword() {
+    lv_group_t *grp;
+    lv_obj_t *scr = newScreen(LV_SYMBOL_EYE_CLOSE " Web password", &grp);
+    s_adminPw.ta = formField(scr, grp, "Password (username: admin)", "none", 64, "");
+    lv_textarea_set_password_mode(s_adminPw.ta, true);
+    lv_obj_add_event_cb(s_adminPw.ta, [](lv_event_t *) { adminPwSave(); }, LV_EVENT_READY, nullptr);
+    s_adminPw.show = formButton(scr, grp, LV_SYMBOL_EYE_OPEN " Show password", [](lv_event_t *e) {
+        const bool hidden = !lv_textarea_get_password_mode(s_adminPw.ta);
+        lv_textarea_set_password_mode(s_adminPw.ta, hidden);
+        lv_label_set_text(lv_obj_get_child((lv_obj_t *)lv_event_get_target(e), 0),
+                          hidden ? LV_SYMBOL_EYE_OPEN " Show password" : LV_SYMBOL_EYE_CLOSE " Hide password");
+    });
+    formButton(scr, grp, LV_SYMBOL_SAVE " Save", [](lv_event_t *) { adminPwSave(); });
+    makeNote(scr, g_config.adminPassword.length()
+                      ? "Protects the web config. A password is set; Save with the field blank to remove it."
+                      : "Protects the web config. No password is set; anyone on your network can open it.");
+    lv_obj_add_event_cb(scr, [](lv_event_t *) { s_adminPw = {}; }, LV_EVENT_DELETE, nullptr);
+    pushScreen(scr, grp);
+}
+
+// Restore from SD: pick a backup (newest first), confirm, restore and reboot.
+constexpr size_t kRestoreMax = 12;
+std::vector<String> s_restoreLabels;
+size_t s_restorePick;
+
+void openRestoreChoice() {
+    const auto files = backupListSd();
+    if (files.empty()) {
+        toast("No backups on the SD card");
+        return;
+    }
+    s_restore.names.clear();
+    s_restoreLabels.clear();
+    for (size_t i = 0; i < files.size() && i < kRestoreMax; i++) {
+        s_restore.names.push_back(files[i].name);
+        // platy-aprs-20261214-153000.json -> 2026-12-14 15:30:00
+        String n = files[i].name;
+        if (n.startsWith("platy-aprs-")) n.remove(0, 11);
+        if (n.endsWith(".json")) n.remove(n.length() - 5);
+        if (n.length() == 15 && n[8] == '-')
+            n = n.substring(0, 4) + "-" + n.substring(4, 6) + "-" + n.substring(6, 8) + " " + n.substring(9, 11) +
+                ":" + n.substring(11, 13) + ":" + n.substring(13, 15);
+        s_restoreLabels.push_back(n);
+    }
+    static ChoiceOpt opts[kRestoreMax];
+    for (size_t i = 0; i < s_restoreLabels.size(); i++) opts[i] = {s_restoreLabels[i].c_str(), false};
+    openChoice("Restore which backup?", "Newest first.", opts, (int)s_restoreLabels.size(), [](int pick) {
+        s_restorePick = (size_t)pick;
+        static const ChoiceOpt kConfirm[] = {{"Restore and reboot", true}};
+        const String title = "Restore " + s_restoreLabels[s_restorePick] + "?";
+        openChoice(title.c_str(), "Replaces all settings; the device reboots.", kConfirm, 1,
+                   [](int) { restoreFromSd(s_restorePick); }, -1);
+    });
+}
+
+void openSystem() {
+    lv_group_t *grp;
+    lv_obj_t *scr = newScreen(LV_SYMBOL_SETTINGS " System", &grp);
+    lv_obj_t *list = makeList(scr);
+    s_sys = {};
+    s_sys.units = addItem(list, grp, LV_SYMBOL_SHUFFLE, "", [](lv_event_t *) {
+        g_config.units = g_config.units == Units::Metric ? Units::Imperial : Units::Metric;
+        configSave();
+        refreshSystem();
+    });
+    s_sys.tz = addItem(list, grp, LV_SYMBOL_LOOP, "", [](lv_event_t *) { openTzChoice(); });
+    s_sys.pass = addItem(list, grp, LV_SYMBOL_EYE_CLOSE, "", [](lv_event_t *) { openAdminPassword(); });
+    if (sdHasSlot()) {
+        s_sys.log = addItem(list, grp, LV_SYMBOL_FILE, "", [](lv_event_t *) {
+            g_config.sdLog = !g_config.sdLog;
+            configSave();   // the packet log reads it live
+            refreshSystem();
+        });
+        s_sys.logIs = addItem(list, grp, LV_SYMBOL_FILE, "", [](lv_event_t *) {
+            g_config.sdLogIs = !g_config.sdLogIs;
+            configSave();
+            refreshSystem();
+        });
+        addItem(list, grp, LV_SYMBOL_SD_CARD, EL("Backup settings to SD card", "SD backup"),
+                [](lv_event_t *) { backupToSdNow(); });
+        addItem(list, grp, LV_SYMBOL_DOWNLOAD, EL("Restore from SD card", "SD restore"),
+                [](lv_event_t *) { openRestoreChoice(); });
+    }
+    lv_obj_add_event_cb(scr, [](lv_event_t *) { s_sys = {}; }, LV_EVENT_DELETE, nullptr);
+    refreshSystem();
+    pushScreen(scr, grp, refreshSystem);
+}
+
 void openSettings() {
     lv_group_t *grp;
     lv_obj_t *scr = newScreen(LV_SYMBOL_SETTINGS " Settings", &grp);
@@ -3433,6 +4056,7 @@ void openSettings() {
     addItem(list, grp, LV_SYMBOL_EDIT, EL("Quick messages", "Quick msgs"), [](lv_event_t *) { openQuickMsgs(); });
     addItem(list, grp, LV_SYMBOL_GPS, EL("GPS & beacon", "GPS/beacon"), [](lv_event_t *) { openGps(); });
     addItem(list, grp, LV_SYMBOL_SHUFFLE, "Connections", [](lv_event_t *) { openConnections(); });
+    addItem(list, grp, LV_SYMBOL_SETTINGS, "System", [](lv_event_t *) { openSystem(); });
 #if HAS_SCREEN_TIMEOUT
     // Cycles through the timeout choices; the label shows the current one.
     lv_obj_t *to = addItem(list, grp, LV_SYMBOL_EYE_CLOSE, "", [](lv_event_t *e) {
@@ -3517,8 +4141,6 @@ void openSettings() {
         lv_label_set_text(lv_obj_get_child(lto, 1),
                           (String(EL("Light timeout: ", "Blink: ")) + ledTimeoutLabel(g_config.ledTimeoutSecs)).c_str());
     }
-    if (sdHasSlot())
-        addItem(list, grp, LV_SYMBOL_SD_CARD, EL("Backup settings to SD card", "SD backup"), [](lv_event_t *) { backupToSdNow(); });
     s_themeItem = nullptr;
 #if !HAS_EINK
     lv_obj_t *th = addItem(list, grp, LV_SYMBOL_EYE_OPEN, "", [](lv_event_t *) {
@@ -3550,20 +4172,29 @@ void openSettings() {
     s_orientItem = nullptr;
     if (displayCanRotate()) {
         lv_obj_t *ori = addItem(list, grp, LV_SYMBOL_REFRESH, "", [](lv_event_t *) {
+            // Last, on boards with a tilt sensor: "Auto" follows how the device
+            // is held; the fixed choice is kept for when it lies flat.
             static const ChoiceOpt kOpts[] = {{"Landscape", false}, {"Landscape 180", false},
-                                              {"Portrait", false}, {"Portrait 180", false}};
-            openChoice("Orientation", nullptr, kOpts, 4, [](int pick) {
-                if ((Orientation)pick == g_config.orientation) return;
+                                              {"Portrait", false}, {"Portrait 180", false},
+                                              {"Auto (tilt)", false}};
+            constexpr int kAuto = 4;
+            openChoice("Orientation", nullptr, kOpts, HAS_AUTO_ROTATE ? 5 : 4, [](int pick) {
+                const bool autoRot = pick == kAuto;
+                if (autoRot == g_config.autoRotate && (autoRot || (Orientation)pick == g_config.orientation)) return;
                 // uiLoop() rotates the display and rebuilds the UI.
-                g_config.orientation = (Orientation)pick;
+                g_config.autoRotate = autoRot;
+                if (!autoRot) g_config.orientation = (Orientation)pick;
                 configSave();
                 s_themeFromSettings = true;
                 s_refocusItem = &s_orientItem;
-            }, (int)g_config.orientation, nullptr, true);
+                s_orientLabelDirty = true;
+            }, HAS_AUTO_ROTATE && g_config.autoRotate ? kAuto : (int)g_config.orientation, nullptr, true);
         });
         s_orientItem = ori;
         lv_label_set_text(lv_obj_get_child(ori, 1),
-                          (String("Orientation: ") + orientationLabel(g_config.orientation)).c_str());
+                          (String("Orientation: ") +
+                           (HAS_AUTO_ROTATE && g_config.autoRotate ? "Auto" : orientationLabel(g_config.orientation)))
+                              .c_str());
     }
     lv_obj_t *ma = addItem(list, grp, LV_SYMBOL_LOOP, "", [](lv_event_t *e) {
         openSlider((lv_obj_t *)lv_event_get_target(e), kMonAgeSlider);
@@ -4105,8 +4736,27 @@ void uiLoop() {
         openTnc();
     }
     if (s_restore.rebootAtMs && (int32_t)(millis() - s_restore.rebootAtMs) >= 0) ESP.restart();
-    if (g_config.orientation != s_appliedOrient) {
-        s_appliedOrient = g_config.orientation;
+    Orientation wantOrient = g_config.orientation;
+#if HAS_AUTO_ROTATE
+    if (g_config.autoRotate) {
+        const int tilt = boardTiltOrientation();
+        if (tilt >= 0) wantOrient = (Orientation)tilt;
+    }
+#endif
+    if (s_orientLabelDirty && wantOrient == s_appliedOrient) {
+        // Auto toggled without a rotation: no rebuild, so refresh the label.
+        s_orientLabelDirty = false;
+        s_themeFromSettings = false;
+        if (s_orientItem)
+            lv_label_set_text(lv_obj_get_child(s_orientItem, 1),
+                              (String("Orientation: ") + (HAS_AUTO_ROTATE && g_config.autoRotate
+                                                              ? "Auto"
+                                                              : orientationLabel(g_config.orientation)))
+                                  .c_str());
+    }
+    if (wantOrient != s_appliedOrient) {
+        s_orientLabelDirty = false;
+        s_appliedOrient = wantOrient;
         if (displayCanRotate()) {
             displaySetOrientation((uint8_t)s_appliedOrient);
             rebuildForTheme();

@@ -34,6 +34,8 @@
 #define OTA_ASSET_SLUG "tdeck-pro"
 #elif defined(DEVICE_TANMATSU)
 #define OTA_ASSET_SLUG "tanmatsu"
+#elif defined(DEVICE_TAB5)
+#define OTA_ASSET_SLUG "tab5"
 #else
 #define OTA_ASSET_SLUG ""
 #endif

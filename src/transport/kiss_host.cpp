@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // KISS TNC over TCP or a serial port (src/transport/kiss_host.h). A worker
 // thread owns the socket or tty; the main loop exchanges frames with it
-// through two small queues, as with the BLE link.
+// through two small queues, as with the BLE link. Linux, and ESP32 boards
+// with HAS_KISS_HOST (TCP only, over lwIP).
+#include "hal/board_pins.h"
+#if HAS_KISS_HOST
 #include "transport/kiss_host.h"
 
 #include <errno.h>
@@ -9,10 +12,25 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#if PLATY_LINUX
 #include <poll.h>
+#else
+#include <sys/poll.h>
+#endif
 #include <sys/socket.h>
-#include <termios.h>
 #include <unistd.h>
+#if HAS_KISS_SERIAL
+#include <termios.h>
+#endif
+#if !PLATY_LINUX
+#include <esp_pthread.h>
+#endif
+#if !PLATY_LINUX
+static String gai_strerror(int rc) { return String("error ") + rc; }   // lwIP has no gai_strerror
+#endif
+#ifndef SOCK_CLOEXEC
+#define SOCK_CLOEXEC 0
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -76,6 +94,7 @@ void setState(KissHostState st, const String &err = String()) {
     if (err.length() || st == KissHostState::Connected) s_status.lastError = err;
 }
 
+#if HAS_KISS_SERIAL
 speed_t baudConst(uint32_t b) {
     switch (b) {
         case 1200: return B1200;
@@ -90,6 +109,7 @@ speed_t baudConst(uint32_t b) {
         default: return B9600;
     }
 }
+#endif
 
 int openTcp(const Target &t, String &err) {
     addrinfo hints{}, *res = nullptr;
@@ -133,6 +153,7 @@ int openTcp(const Target &t, String &err) {
     return fd;
 }
 
+#if HAS_KISS_SERIAL
 int openSerial(const Target &t, String &err) {
     const int fd = ::open(t.device.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) {
@@ -151,6 +172,12 @@ int openSerial(const Target &t, String &err) {
     tcflush(fd, TCIOFLUSH);
     return fd;
 }
+#else
+int openSerial(const Target &, String &err) {
+    err = "no serial TNC support";
+    return -1;
+}
+#endif
 
 void closeLink() {
     if (s_fd >= 0) close(s_fd);
@@ -287,6 +314,15 @@ void KissHostTransport::begin() {
     reconfigure();
     if (s_started) return;
     s_started = true;
+#if !PLATY_LINUX
+    // The default pthread stack (3 KB) is too small for getaddrinfo and the
+    // 1 KB read buffer.
+    esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
+    cfg.stack_size = 8192;
+    cfg.thread_name = "kiss";
+    cfg.prio = 2;
+    esp_pthread_set_cfg(&cfg);
+#endif
     std::thread(worker).detach();
 }
 
@@ -337,3 +373,4 @@ KissHostStatus KissHostTransport::status() {
     std::lock_guard<std::mutex> g(s_mtx);
     return s_status;
 }
+#endif  // HAS_KISS_HOST

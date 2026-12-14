@@ -18,6 +18,7 @@ RELEASE_ENVS=(
     tlora-pager
     tdeck-pro
     tanmatsu
+    tab5
 )
 
 # Every release image is merged with this esptool. esptool 5 renamed merge_bin
@@ -46,23 +47,24 @@ env_label() {
         tlora-pager)    echo "LilyGo T-LoRa Pager" ;;
         tdeck-pro)      echo "LilyGo T-Deck Pro" ;;
         tanmatsu)       echo "Nicolai Electronics Tanmatsu" ;;
+        tab5)           echo "M5Stack Tab5" ;;
         *)              echo "$1" ;;
     esac
 }
 
-# Every board has 16 MB of flash; all but the Tanmatsu (ESP32-P4) are ESP32-S3s.
+# Every board has 16 MB of flash; all but the Tanmatsu and Tab5 (ESP32-P4) are ESP32-S3s.
 # Kept as functions so a board that differs only has to add a case.
 env_out_name()   { echo "$1"; }
 env_chip() {
     case "$1" in
-        tanmatsu) echo "esp32p4" ;;
+        tanmatsu|tab5) echo "esp32p4" ;;
         *)        echo "esp32s3" ;;
     esac
 }
 # The P4's ROM loads the second-stage bootloader from 0x2000, not 0x0.
 env_bootloader_offset() {
     case "$1" in
-        tanmatsu) echo "0x2000" ;;
+        tanmatsu|tab5) echo "0x2000" ;;
         *)        echo "0x0" ;;
     esac
 }
@@ -71,7 +73,7 @@ env_flash_size() { echo "16MB"; }
 # camillia-mt images for the same boards ship with; its P4 images use QIO.
 env_flash_mode() {
     case "$1" in
-        tanmatsu) echo "qio" ;;
+        tanmatsu|tab5) echo "qio" ;;
         *)        echo "dio" ;;
     esac
 }

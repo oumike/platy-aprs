@@ -43,6 +43,14 @@ extern const int kLedTimeoutCount;
 constexpr uint16_t kMonitorAgeMinSecs = 15, kMonitorAgeMaxSecs = 1800;
 extern const uint16_t kMonitorAgeSecs[];
 extern const int kMonitorAgeCount;
+// Time zone choices offered on the device and in the desktop app (POSIX TZ).
+struct TzPreset {
+    const char *name;
+    const char *tz;
+};
+extern const TzPreset kTzPresets[];
+extern const int kTzPresetCount;
+const char *tzLabel(const String &tz);   // preset name, or "Custom"
 
 struct SmartBeaconConfig {
     bool enabled = true;
@@ -91,7 +99,7 @@ struct AppConfig {
     bool digiEnabled = false;
 
     // RF link: the BLE KISS TNC or the built-in LoRa radio (one at a time), or neither
-    RfLink rfLink = HAS_BLE ? RfLink::Ble : RfLink::Lora;   // no Bluetooth: the radio
+    RfLink rfLink = HAS_BLE ? RfLink::Ble : HAS_LORA ? RfLink::Lora : RfLink::Off;   // no Bluetooth: the radio
     float loraFreqMhz = 433.775f;   // LoRa APRS (OE5BPA): 433.775 MHz SF12 BW125 CR4/5
     uint8_t loraSf = 12;
     float loraBwKhz = 125.0f;
@@ -129,6 +137,7 @@ struct AppConfig {
     uint32_t screenOnSecs = 30;   // screen timeout; 0 = never
     UiTheme theme = UiTheme::Dark;
     Orientation orientation = Orientation::Landscape;
+    bool autoRotate = HAS_AUTO_ROTATE;   // follow the IMU (HAS_AUTO_ROTATE boards); orientation is the fallback
     TextSize textSize = TextSize::Medium;
     uint32_t accentColor = kAccentDefault;   // buttons (0xRRGGBB)
     bool accentLightText = false;            // white text on them, else black

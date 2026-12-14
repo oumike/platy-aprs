@@ -2,20 +2,23 @@
 
 **APRS in your pocket.** Firmware that turns an ESP32 handheld into a complete APRS station: it beacons your
 position, sends and receives messages, lists and maps the stations around you, and can act as an iGate and
-digipeater. It works over a Bluetooth KISS TNC (your handheld radio) or the board's own LoRa radio, and is
-configured from the device or a built-in web page.
+digipeater. It works over a Bluetooth KISS TNC (your handheld radio), the board's own LoRa radio, a KISS TNC on
+the network (Direwolf) or APRS-IS alone, and every setting can be changed on the device itself or on a built-in
+web page.
 
 <p align="center"><img src="docs/splash@3x.png" width="480" alt="platy-aprs splash screen: a platypus saying CQ CQ"></p>
 
 ## Features
 
-- **Two radio links:** a Bluetooth LE KISS TNC (BTECH/Vero VR-N76 and VR-N7600, Mobilinkd TNC3/TNC4, or any BLE
-  KISS device), or the built-in LoRa radio running LoRa APRS.
+- **Radio links:** a Bluetooth LE KISS TNC (BTECH/Vero VR-N76 and VR-N7600, Mobilinkd TNC3/TNC4, or any BLE
+  KISS device), the built-in LoRa radio running LoRa APRS, or a KISS TNC over TCP (Direwolf, a network TNC; Tab5
+  and CardputerZero) or a serial port (CardputerZero).
 - **Beaconing** from GPS with SmartBeaconing, at a fixed interval, or from a fixed position.
 - **Messaging** with acks and retries, quick messages, favorites and new-message alerts (sound, a blinking light on the Mesh Deck, the keyboard backlight on the T-Deck Plus, T-LoRa Pager and T-Deck Pro).
 - **Stations, a live packet monitor and a map** with offline OpenStreetMap tiles and a heat map of activity.
 - **APRS-IS client, iGate (RF → IS and IS → RF messages) and WIDE1-1 digipeater.**
-- **Web interface** for every setting, plus messaging, monitoring and a JSON API.
+- **Every setting on the device and on the web:** the device's Settings menu (and the CardputerZero's desktop
+  app) can change everything the web interface can; the web adds messaging, monitoring and a JSON API.
 - **Over-the-air updates**, signed and verified on the device before it switches to them.
 - **Screen timeout** with pocket-safe wake buttons (or a double tap on touch screens), backups to file or SD card, and a packet log on SD.
 
@@ -32,6 +35,7 @@ configured from the device or a built-in web page.
 | LilyGo T-LoRa Pager | SX1262 | Keyboard, scroll wheel | `tlora-pager` |
 | LilyGo T-Deck Pro (e-paper) | SX1262 | Keyboard, touch | `tdeck-pro` |
 | Nicolai Electronics Tanmatsu | SX1262 (via the ESP32-C6) | Keyboard | `tanmatsu` |
+| M5Stack Tab5 | None: APRS-IS, BLE or TCP KISS TNC | Touch, tilt (auto-rotation) | `tab5` |
 | M5Stack CardputerZero (Linux) | SX1262 (Cap LoRa-1262) | Keyboard; GTK desktop app | `linux/build.sh` |
 
 The CrowPanels aside, all have GPS; on the 3.5 it is an optional module on its UART connector, and the 5.0 has
@@ -39,6 +43,9 @@ none. Neither CrowPanel has a battery. The Mesh Deck and CrowPanel 5.0 have no u
 tile cache, packet log or SD backups. The T-Deck Plus and Mesh Deck builds are newer and less tested than the
 others, and the CrowPanel, T-LoRa Pager, T-Deck Pro and Tanmatsu builds have not been tested on hardware yet.
 The Tanmatsu (ESP32-P4) has no Bluetooth, so it uses its LoRa radio rather than a TNC, and no GPS.
+The Tab5 (ESP32-P4, 5" 1280×720) has no LoRa radio or GPS: it is an APRS-IS monitor and messaging station, and
+reaches RF through a Bluetooth KISS TNC or a KISS TNC over TCP. Its screen follows how it is held (or a fixed
+orientation).
 The CardputerZero runs Platy APRS as a Linux app (a `.deb`) with an LCD app and a GTK desktop app: see
 [docs/CARDPUTER_ZERO.md](docs/CARDPUTER_ZERO.md).
 
@@ -74,7 +81,7 @@ You need [PlatformIO](https://platformio.org/install/cli).
 
 ```sh
 scripts/build-upload-monitor.sh            # pick a board, build, flash, open the serial monitor
-scripts/build-upload-monitor.sh -m -p /dev/cu.wchusbserial10   # a given board and port (-9 M9, -w Wio, -t T-Deck Plus, -m Mesh Deck, -3 CrowPanel 3.5, -5 CrowPanel 5.0, -l Pager, -P T-Deck Pro, -T Tanmatsu)
+scripts/build-upload-monitor.sh -m -p /dev/cu.wchusbserial10   # a given board and port (-9 M9, -w Wio, -t T-Deck Plus, -m Mesh Deck, -3 CrowPanel 3.5, -5 CrowPanel 5.0, -l Pager, -P T-Deck Pro, -T Tanmatsu, -X Tab5)
 scripts/build-upload-monitor.sh -B         # build every board and print a summary
 scripts/build-upload-monitor.sh -Z         # CardputerZero .deb (Docker), installed over ssh
 pio test -e native                         # unit tests on the host
@@ -97,7 +104,7 @@ Notes:
 |---|---|
 | `src/aprs`, `src/ax25`, `src/kiss`, `src/util` | Packet encoding, parsing, iGate/digipeater rules (host-testable, no Arduino) |
 | `src/hal` | Board support: pins, display, input, screen power, GPS, SD |
-| `src/transport` | BLE KISS TNC and LoRa APRS links |
+| `src/transport` | BLE KISS TNC, KISS TNC over TCP/serial and LoRa APRS links |
 | `src/net` | Wi-Fi, APRS-IS client, web server and web UI |
 | `src/services` | Beaconing, messaging, station store, routing, alerts, backups, packet log, OTA |
 | `src/ui` | LVGL screens and the map |

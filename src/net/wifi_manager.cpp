@@ -90,6 +90,11 @@ const char *apReasonStr(ApReason r) {
 void wifiBegin() {
     uint8_t mac[6];
     WiFi.macAddress(mac);
+    if (!(mac[4] | mac[5])) {
+        // ESP32-P4: the radio is a hosted C6 that isn't up yet; use the P4's own MAC.
+        const uint64_t e = ESP.getEfuseMac();
+        for (int i = 0; i < 6; i++) mac[i] = (uint8_t)(e >> (8 * i));
+    }
     char buf[24];
     snprintf(buf, sizeof(buf), "PLATY-APRS-%02X%02X", mac[4], mac[5]);
     s_apSsid = buf;

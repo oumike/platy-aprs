@@ -84,7 +84,7 @@ bool tryMount() {
     Serial.printf("[sd] mounted (soft SPI, %s), %llu MB\n", sdSoftCardTypeName(),
                   (unsigned long long)(sdSoftCardSize() / (1024ULL * 1024ULL)));
     return true;
-#elif SD_USE_MMC && defined(DEVICE_TANMATSU)
+#elif SD_USE_MMC && (defined(DEVICE_TANMATSU) || defined(DEVICE_TAB5))
     // Four-bit SDMMC; the slot's power is the P4's on-chip LDO channel 4,
     // which the SDMMC driver turns on itself.
     CARD.end();

@@ -37,15 +37,6 @@ const SymbolPreset kSymbols[] = {
     {"Weather station", '/', '_'}, {"Digipeater", '/', '#'}, {"iGate", 'R', '&'}, {"Emergency", '/', 'o'},
 };
 
-const char *const kTzNames[] = {"US Eastern", "US Central", "US Mountain", "US Arizona", "US Pacific", "US Alaska",
-                                "US Hawaii", "UTC", "UK", "Central Europe", "Eastern Europe", "Japan",
-                                "Australia Eastern", "New Zealand"};
-const char *const kTzValues[] = {"EST5EDT,M3.2.0,M11.1.0", "CST6CDT,M3.2.0,M11.1.0", "MST7MDT,M3.2.0,M11.1.0",
-                                 "MST7", "PST8PDT,M3.2.0,M11.1.0", "AKST9AKDT,M3.2.0,M11.1.0", "HST10", "UTC0",
-                                 "GMT0BST,M3.5.0/1,M10.5.0", "CET-1CEST,M3.5.0,M10.5.0/3",
-                                 "EET-2EEST,M3.5.0/3,M10.5.0/4", "JST-9", "AEST-10AEDT,M10.1.0,M4.1.0/3",
-                                 "NZST-12NZDT,M9.5.0,M4.1.0/3"};
-
 constexpr int kFormMax = 720;
 
 const float kBandwidths[] = {62.5f, 125.0f, 250.0f, 500.0f};
@@ -81,6 +72,7 @@ public:
         buildAppearance();
         buildAlerts();
         buildQuick();
+        buildLcd();
         buildNetwork();
         buildAbout();
 
@@ -458,6 +450,14 @@ private:
              });
         switchField(ble_, "Connect automatically", &AppConfig::tncAutoConnect,
                     "At start, and again when the link drops");
+        GtkWidget *adv = vbox(8);
+        textField(adv, "KISS service UUID", &AppConfig::tncServiceUuid, 36);
+        textField(adv, "Write characteristic", &AppConfig::tncWriteUuid, 36);
+        textField(adv, "Notify characteristic", &AppConfig::tncNotifyUuid, 36,
+                  "The defaults suit most TNCs (Mobilinkd, B.B. Link, CA2RXU)");
+        GtkWidget *exp = gtk_expander_new("Advanced: BLE UUIDs");
+        gtk_container_add(GTK_CONTAINER(exp), adv);
+        gtk_box_pack_start(GTK_BOX(ble_), exp, false, false, 0);
 
         kissTcp_ = vbox(8);
         gtk_box_pack_start(GTK_BOX(b), kissTcp_, false, false, 0);
@@ -519,23 +519,25 @@ private:
             const int i = gtk_combo_box_get_active(GTK_COMBO_BOX(accent_));
             if (syncingAccent_ || i < 0 || i >= kAccentPresetCount) return;
             setAccentButton(kAccentPresets[i].rgb);
+            suggestAccentText();
             markDirty();
         });
         g_signal_connect(accentBtn_, "color-set", G_CALLBACK(+[](GtkColorButton *, gpointer p) {
             auto *self = static_cast<SettingsPage *>(p);
             self->syncAccentPreset(self->accentRgb());
+            self->suggestAccentText();
             self->markDirty();
         }), this);
         bind([this](const AppConfig &c) {
                  setAccentButton(c.accentColor);
                  syncAccentPreset(c.accentColor);
              },
-             [this](AppConfig &c) {
-                 const uint32_t rgb = accentRgb();
-                 if (rgb != c.accentColor) c.accentLightText = !accentPrefersDarkText(rgb);
-                 c.accentColor = rgb;
-             });
+             [this](AppConfig &c) { c.accentColor = accentRgb(); });
         row(b, "Accent colour", acc, "Buttons and highlights");
+        accentText_ = comboField(b, "Button text", {"Dark", "White"},
+                                 [](const AppConfig &c) { return c.accentLightText ? 1 : 0; },
+                                 [](AppConfig &c, int i) { c.accentLightText = i == 1; },
+                                 "Picking a colour chooses the one that reads best");
         comboField(b, "Units", {"Imperial (mi, mph, ft)", "Metric (km, km/h, m)"},
                    [](const AppConfig &c) { return (int)c.units; }, [](AppConfig &c, int i) { c.units = (Units)i; });
     }
@@ -549,6 +551,9 @@ private:
     void setAccentButton(uint32_t rgb) {
         GdkRGBA c = {((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0, 1.0};
         gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(accentBtn_), &c);
+    }
+    void suggestAccentText() {
+        gtk_combo_box_set_active(GTK_COMBO_BOX(accentText_), accentPrefersDarkText(accentRgb()) ? 0 : 1);
     }
     void syncAccentPreset(uint32_t rgb) {
         int idx = kAccentPresetCount;
@@ -592,6 +597,36 @@ private:
         }
     }
 
+    static int nearestAge(int v) {
+        int best = 0;
+        for (int i = 1; i < kMonitorAgeCount; ++i)
+            if (std::abs(kMonitorAgeSecs[i] - v) < std::abs(kMonitorAgeSecs[best] - v)) best = i;
+        return best;
+    }
+
+    // Settings for the LCD app on the CardputerZero's own screen.
+    void buildLcd() {
+        GtkWidget *b;
+        newCard("LCD app", &b);
+        spinField(b, "Brightness (%)", 4, 100, 5, 0,
+                  [](const AppConfig &c) { return std::round(c.brightness * 100.0 / 255); },
+                  [](AppConfig &c, double v) { c.brightness = (uint8_t)std::clamp(std::lround(v * 255 / 100), 10L, 255L); },
+                  "The CardputerZero's screen");
+        std::vector<std::string> ages;
+        for (int i = 0; i < kMonitorAgeCount; ++i) {
+            const int s = kMonitorAgeSecs[i];
+            ages.push_back(s < 60 ? std::to_string(s) + " s"
+                                  : std::to_string(s / 60) + " min" + (s % 60 ? " " + std::to_string(s % 60) + " s" : ""));
+        }
+        comboField(b, "Monitor age refresh", ages,
+                   [](const AppConfig &c) { return nearestAge(c.monitorAgeSecs); },
+                   // A value between stops (set over the web API) stays unless the choice changes.
+                   [](AppConfig &c, int i) {
+                       if (i != nearestAge(c.monitorAgeSecs)) c.monitorAgeSecs = kMonitorAgeSecs[i];
+                   },
+                   "How often its Monitor updates packet ages");
+    }
+
     void buildNetwork() {
         GtkWidget *b;
         newCard("Network and time", &b);
@@ -600,7 +635,8 @@ private:
         textField(b, "Hostname", &AppConfig::hostname, 32);
         textField(b, "Web config password", &AppConfig::adminPassword, 64,
                   "For the web config on port " + std::to_string(WEB_PORT) + "; empty for none", false, true);
-        std::vector<std::string> tzs(std::begin(kTzNames), std::end(kTzNames));
+        std::vector<std::string> tzs;
+        for (int i = 0; i < kTzPresetCount; ++i) tzs.push_back(kTzPresets[i].name);
         tzs.push_back("Other (POSIX TZ below)");
         tzPreset_ = gtk_combo_box_text_new();
         for (const std::string &t : tzs) gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(tzPreset_), t.c_str());
@@ -608,17 +644,17 @@ private:
         tz_ = textField(b, "POSIX TZ", &AppConfig::timezone, 64, "e.g. EST5EDT,M3.2.0,M11.1.0");
         onChanged(tzPreset_, [this] {
             const int i = gtk_combo_box_get_active(GTK_COMBO_BOX(tzPreset_));
-            if (syncingTz_ || i < 0 || i >= (int)G_N_ELEMENTS(kTzValues)) return;
-            gtk_entry_set_text(GTK_ENTRY(tz_), kTzValues[i]);
+            if (syncingTz_ || i < 0 || i >= kTzPresetCount) return;
+            gtk_entry_set_text(GTK_ENTRY(tz_), kTzPresets[i].tz);
         });
         onChanged(tz_, [this] { syncTz(); });
     }
 
     void syncTz() {
         const std::string v = entryText(tz_);
-        int idx = (int)G_N_ELEMENTS(kTzValues);
-        for (int i = 0; i < (int)G_N_ELEMENTS(kTzValues); ++i)
-            if (v == kTzValues[i]) idx = i;
+        int idx = kTzPresetCount;
+        for (int i = 0; i < kTzPresetCount; ++i)
+            if (v == kTzPresets[i].tz) idx = i;
         syncingTz_ = true;
         gtk_combo_box_set_active(GTK_COMBO_BOX(tzPreset_), idx);
         syncingTz_ = false;
@@ -729,7 +765,7 @@ private:
     GtkWidget *beaconMode_, *interval_, *fixed_, *lat_, *lon_, *smart_, *smartSw_ = nullptr;
     GtkWidget *rfLink_, *lora_, *ble_, *kissTcp_, *kissSerial_, *tncLbl_, *scanBtn_;
     GtkWidget *pass_, *passHint_;
-    GtkWidget *accent_, *accentBtn_;
+    GtkWidget *accent_, *accentBtn_, *accentText_;
     GtkWidget *tzPreset_, *tz_;
     std::vector<GtkWidget *> rows_, rowLabels_;
     std::vector<Binding> binds_;
