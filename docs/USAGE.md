@@ -73,7 +73,7 @@ the time.
 | **Status & connection info** | Wi-Fi, IP address, setup AP and its QR code, radio link status. |
 | **Settings** | Everything else (below). |
 
-**Settings** holds: Wi-Fi (on/off, networks, setup access point) · Quick messages · GPS & beacon (send a beacon,
+**Settings** holds: Wi-Fi (on/off, networks, setup access point; not on the CardputerZero, whose system sets up Wi-Fi) · Quick messages · GPS & beacon (send a beacon,
 turn the GPS on or off) · Connections (APRS-IS, TNC, LoRa; see below) · Screen timeout · At timeout · Brightness (opens a slider: Left/Right or drag it; not on the T-Deck Pro) · Sound and Volume
 (see [Sound](#sound)) · Message light (Mesh Deck, Tanmatsu) or Keyboard blink (T-Deck Plus, T-LoRa Pager, T-Deck Pro), and Light timeout (see [Message light](#message-light)) · Theme (dark or light, applies at once; not on the T-Deck Pro) · Accent color (the button colour: pick Orange, Red, Pink, Purple, Blue, Cyan, Teal, Green, Yellow or Grey from a pop-up of swatches; button text turns light or dark to suit; the web Device tab also takes any hex colour, with your choice of light or dark text; not on the T-Deck Pro) · Text size (Small, Medium, Large or X-Large from a pop-up; also on the web Device tab) · Orientation (CrowPanels and Wio Tracker L2: pick Landscape, Landscape 180, Portrait or Portrait 180 from a pop-up; also on the web Device tab) · Monitor age refresh (opens a slider: how often the Monitor's ages update between packets, 15 s to 30 min; also on the web Device tab) · Backup settings to SD card ·
 Firmware update · About · Reboot. On the T-Deck Pro, Settings uses shorter names.

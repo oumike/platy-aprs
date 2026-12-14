@@ -2032,6 +2032,7 @@ void openGps() {
     pushScreen(scr, grp, refreshGps);
 }
 
+#if HAS_WIFI_SETTINGS
 // ── Wi-Fi ────────────────────────────────────────────────────────────────────
 
 struct {
@@ -2225,6 +2226,7 @@ void openWifi(bool scan) {
     else if (g_config.wifiEnabled) rebuildWifiList(false);
     pushScreen(scr, grp, refreshWifi);
 }
+#endif  // HAS_WIFI_SETTINGS
 
 // ── TNC ──────────────────────────────────────────────────────────────────────
 
@@ -3425,7 +3427,9 @@ void openSettings() {
     lv_obj_t *scr = newScreen(LV_SYMBOL_SETTINGS " Settings", &grp);
     lv_obj_t *list = makeList(scr);
     addItem(list, grp, LV_SYMBOL_HOME, "Station", [](lv_event_t *) { openStation(); });
+#if HAS_WIFI_SETTINGS
     addItem(list, grp, LV_SYMBOL_WIFI, "Wi-Fi", [](lv_event_t *) { openWifi(true); });
+#endif
     addItem(list, grp, LV_SYMBOL_EDIT, EL("Quick messages", "Quick msgs"), [](lv_event_t *) { openQuickMsgs(); });
     addItem(list, grp, LV_SYMBOL_GPS, EL("GPS & beacon", "GPS/beacon"), [](lv_event_t *) { openGps(); });
     addItem(list, grp, LV_SYMBOL_SHUFFLE, "Connections", [](lv_event_t *) { openConnections(); });

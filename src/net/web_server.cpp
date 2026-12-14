@@ -193,6 +193,7 @@ void handleGetConfig() {
     caps["kissHost"] = (bool)HAS_KISS_HOST;
     caps["saver"] = (bool)HAS_SCREENSAVER;
     caps["timeout"] = (bool)HAS_SCREEN_TIMEOUT;
+    caps["wifi"] = (bool)HAS_WIFI_SETTINGS;
     caps["ota"] = !PLATY_LINUX;   // the CardputerZero updates through its app store
 #if HAS_EINK
     caps["theme"] = false;   // e-paper: always the light monochrome theme

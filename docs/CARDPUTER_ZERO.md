@@ -6,7 +6,7 @@ LoRa-1262 adds an SX1262 radio and GPS. Platy APRS runs on it as a Linux app rat
 
 | App | Binary | For |
 |---|---|---|
-| LCD app | `platy-aprs` | The CardputerZero's own screen and keyboard, started from APPLaunch. The same LVGL UI as the ESP32 boards, without the screen timeout: the system turns the screen off. |
+| LCD app | `platy-aprs` | The CardputerZero's own screen and keyboard, started from APPLaunch. The same LVGL UI as the ESP32 boards, without the screen timeout or the Wi-Fi screen: the system turns the screen off and sets up Wi-Fi. |
 | Desktop app | `platy-aprs-gtk` | A GTK 3 window on a desktop session (HDMI, VNC, or any arm64 Debian desktop), from the **Platy APRS** menu entry. |
 
 Both use the same services as the firmware (beaconing, messaging, routing, iGate and digipeater, APRS-IS, the web
