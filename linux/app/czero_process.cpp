@@ -100,8 +100,8 @@ static std::string xdgDir(const char *env, const char *fallback) {
     return "";
 }
 
-// The menu entry, plus a Radio submenu (apps in the HamRadio category) merged
-// into the desktop's application menu.
+// The menu entry, plus a Radio submenu holding it, merged into the desktop's
+// application menu.
 void czeroInstallMenuEntry() {
     static const char *kShare = "/usr/share/platy-aprs/";
     const std::string data = xdgDir("XDG_DATA_HOME", "/.local/share");
