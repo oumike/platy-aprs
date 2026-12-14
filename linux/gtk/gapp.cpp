@@ -615,7 +615,6 @@ void startFrame() {
     F.win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     addClass(F.win, "platy");
     gtk_window_set_title(GTK_WINDOW(F.win), APP_NAME);
-    gtk_window_set_icon_name(GTK_WINDOW(F.win), "platy-aprs");
     int dw = 1000, dh = 680;
     if (GdkDisplay *d = gdk_display_get_default())
         if (GdkMonitor *m = gdk_display_get_primary_monitor(d) ? gdk_display_get_primary_monitor(d)
