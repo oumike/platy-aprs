@@ -21,7 +21,8 @@
 namespace gapp {
 namespace {
 
-constexpr int kWideMin = 720;   // px: below this the sidebar slides over the page
+constexpr int kWideMin = 720;   // px: below this the sidebar shrinks to its icons
+constexpr int kRailMin = 400;   // px: and below this it slides over the page from ☰
 constexpr int kClockMin = 460;  // px: below this the header drops the clock
 
 struct Frame {
@@ -29,18 +30,22 @@ struct Frame {
     GtkWidget *menuBtn = nullptr, *backBtn = nullptr, *title = nullptr, *status = nullptr;
     GtkWidget *bannerRev = nullptr, *bannerLbl = nullptr;
     guint bannerTimer = 0;
-    GtkWidget *dockSlot = nullptr;      // the sidebar's place when wide
-    GtkWidget *overlayRev = nullptr;    // and when narrow, over the page
-    GtkWidget *overlaySlot = nullptr;
     GtkWidget *sidebar = nullptr;       // the list box (in a scrolled window)
-    GtkWidget *sidebarTop = nullptr;    // what moves between the slots
+    GtkWidget *sideBox = nullptr;       // the whole sidebar, which moves between:
+    GtkWidget *dockSlot = nullptr;      // its place beside the page
+    GtkWidget *overlayRev = nullptr;    // and, narrowest, over the page
+    GtkWidget *overlaySlot = nullptr;
+    GtkWidget *version = nullptr;
+    std::vector<GtkWidget *> sideLabels, sideIcons, sideRows;
     int wantWidth = 0;                  // the width asked for when the layout last flipped
     GtkWidget *stack = nullptr;
-    GtkWidget *badge = nullptr;         // unread count on Messages
+    GtkWidget *badge = nullptr;         // unread count on Messages: beside its name
+    GtkWidget *railBadge = nullptr;     // and on its icon, when narrow
     GtkCssProvider *css = nullptr;
     Page *pages[(int)Section::Count] = {};
     Section cur = Section::Home;
-    bool wide = true;
+    enum Mode { Tiny, Rail, Wide } mode = Wide;
+    bool wide = true;                   // mode == Wide
     bool laidOut = false;
     int width = 0;
     // What restyle depends on, to notice changes made in the web config.
@@ -88,6 +93,7 @@ void loadCss() {
     css += ".platy-sidebar row { padding: 9px 14px; color: " + text + "; }\n";
     css += ".platy-sidebar row:selected { background-color: " + acc + "; color: " + accT + "; }\n";
     css += ".platy-sidebar row:selected label, .platy-sidebar row:selected image { color: " + accT + "; }\n";
+    css += ".platy-sidebar.rail row { padding: 8px 10px; }\n";
     css += ".platy-overlay-sidebar { box-shadow: 4px 0 12px rgba(0,0,0,0.45); }\n";
     css += ".platy-page { background-color: " + bg + "; }\n";
     css += ".card { background-color: " + card + "; border-radius: 8px; padding: 10px 12px; }\n";
@@ -100,6 +106,7 @@ void loadCss() {
     css += ".mono { font-family: monospace; }\n";
     css += ".badge { background-color: " + amber + "; color: #111111; border-radius: 9px; padding: 0 6px;"
            " font-weight: bold; font-size: 0.85em; }\n";
+    css += ".rail-badge { font-size: 0.7em; padding: 0 4px; border-radius: 7px; }\n";
     css += ".banner { background-color: " + acc + "; color: " + accT + "; padding: 6px 12px; }\n";
     css += ".banner.error { background-color: " + red + "; color: #ffffff; }\n";
     css += "button.accent { background-image: none; background-color: " + acc + "; color: " + accT +
@@ -143,7 +150,11 @@ void updateHeader() {
     Page *p = curPage();
     gtk_label_set_text(GTK_LABEL(F.title), p ? p->title().c_str() : APP_NAME);
     gtk_widget_set_visible(F.backBtn, p && p->canBack());
-    gtk_widget_set_visible(F.menuBtn, !F.wide);
+    gtk_widget_set_visible(F.menuBtn, F.mode == Frame::Tiny);
+}
+
+Frame::Mode modeFor(int width) {
+    return width >= kWideMin ? Frame::Wide : width >= kRailMin ? Frame::Rail : Frame::Tiny;
 }
 
 void showOverlaySidebar(bool show) {
@@ -153,40 +164,72 @@ void showOverlaySidebar(bool show) {
 }
 
 void moveSidebar(GtkWidget *to) {
-    GtkWidget *parent = gtk_widget_get_parent(F.sidebarTop);
+    GtkWidget *parent = gtk_widget_get_parent(F.sideBox);
     if (parent == to) return;
-    g_object_ref(F.sidebarTop);
-    if (parent) gtk_container_remove(GTK_CONTAINER(parent), F.sidebarTop);
-    gtk_box_pack_start(GTK_BOX(to), F.sidebarTop, true, true, 0);
-    g_object_unref(F.sidebarTop);
-    gtk_widget_show_all(F.sidebarTop);
+    g_object_ref(F.sideBox);
+    if (parent) gtk_container_remove(GTK_CONTAINER(parent), F.sideBox);
+    gtk_box_pack_start(GTK_BOX(to), F.sideBox, true, true, 0);
+    g_object_unref(F.sideBox);
+    gtk_widget_show(F.sideBox);
+}
+
+void showBadges() {
+    const uint32_t unread = messagesUnread();
+    const std::string n = std::to_string(unread);
+    gtk_widget_set_visible(F.badge, unread > 0 && F.mode != Frame::Rail);
+    gtk_widget_set_visible(F.railBadge, unread > 0 && F.mode == Frame::Rail);
+    setText(F.badge, n);
+    setText(F.railBadge, n);
+}
+
+// Wide: icons and names. Narrower: a rail of icons, named by their tooltips.
+// Narrowest: icons and names again, sliding over the page from the ☰ button.
+void layoutSidebar() {
+    const bool rail = F.mode == Frame::Rail;
+    if (F.mode == Frame::Tiny) {
+        moveSidebar(F.overlaySlot);
+        gtk_widget_hide(F.dockSlot);
+    } else {
+        moveSidebar(F.dockSlot);
+        gtk_widget_show(F.dockSlot);
+        gtk_widget_hide(F.overlayRev);
+    }
+    gtk_revealer_set_reveal_child(GTK_REVEALER(F.overlayRev), false);
+    for (GtkWidget *l : F.sideLabels) gtk_widget_set_visible(l, !rail);
+    for (GtkWidget *i : F.sideIcons) gtk_image_set_pixel_size(GTK_IMAGE(i), rail ? 22 : 16);
+    for (GtkWidget *r : F.sideRows) gtk_widget_set_has_tooltip(r, rail);
+    // Room at each icon's top right, where Messages shows its count; on all
+    // of them so the icons line up.
+    for (GtkWidget *i : F.sideIcons) {
+        gtk_widget_set_margin_start(i, rail ? 4 : 0);
+        gtk_widget_set_margin_end(i, rail ? 4 : 0);
+        gtk_widget_set_margin_top(i, rail ? 4 : 0);
+    }
+    gtk_widget_set_visible(F.version, !rail);
+    gtk_widget_set_size_request(F.sideBox, rail ? -1 : 190, -1);
+    if (rail) addClass(F.sideBox, "rail");
+    else removeClass(F.sideBox, "rail");
+    showBadges();
 }
 
 void applyLayout() {
-    if (F.wide) {
-        moveSidebar(F.dockSlot);
-        gtk_widget_show(F.dockSlot);
-        gtk_revealer_set_reveal_child(GTK_REVEALER(F.overlayRev), false);
-        gtk_widget_hide(F.overlayRev);
-    } else {
-        moveSidebar(F.overlaySlot);
-        gtk_widget_hide(F.dockSlot);
-        gtk_revealer_set_reveal_child(GTK_REVEALER(F.overlayRev), false);
-    }
+    layoutSidebar();
     for (Page *p : F.pages)
         if (p) p->layout(F.wide);
     updateHeader();
 }
 
 gboolean relayoutIdle(gpointer) {
-    const bool w = F.width >= kWideMin;
-    if (w != F.wide || !F.laidOut) {
-        F.wide = w;
+    const Frame::Mode m = modeFor(F.width);
+    if (m != F.mode || !F.laidOut) {
+        const bool shrank = m < F.mode;
+        F.mode = m;
+        F.wide = m == Frame::Wide;
         F.laidOut = true;
         applyLayout();
         // Without a window manager to hold it, GTK grows the window back to
-        // the wide layout's minimum before this runs: give it the width asked for.
-        if (!w && F.wantWidth > 0 && F.wantWidth < F.width) {
+        // the wider layout's minimum before this runs: give it the width asked for.
+        if (shrank && F.wantWidth > 0 && F.wantWidth < F.width) {
             int cw, ch;
             gtk_window_get_size(GTK_WINDOW(F.win), &cw, &ch);
             gtk_window_resize(GTK_WINDOW(F.win), F.wantWidth, ch);
@@ -197,7 +240,7 @@ gboolean relayoutIdle(gpointer) {
 
 void setWidth(int width) {
     if (width == F.width && F.laidOut) return;
-    const bool crossed = (width >= kWideMin) != (F.width >= kWideMin) || !F.laidOut;
+    const bool crossed = modeFor(width) != modeFor(F.width) || !F.laidOut;
     if (crossed) F.wantWidth = width;
     F.width = width;
     // Not here: changing the widget tree during an allocation is undefined.
@@ -276,9 +319,7 @@ gboolean onTick(gpointer) {
     const std::string m = statusMarkup();
     const char *old = gtk_label_get_label(GTK_LABEL(F.status));
     if (!old || m != old) gtk_label_set_markup(GTK_LABEL(F.status), m.c_str());
-    const uint32_t unread = messagesUnread();
-    gtk_widget_set_visible(F.badge, unread > 0);
-    setText(F.badge, std::to_string(unread));
+    showBadges();
     if (Page *p = curPage()) p->tick();
     updateHeader();
     if (gtk_window_is_active(GTK_WINDOW(F.win))) gtk_window_set_urgency_hint(GTK_WINDOW(F.win), false);
@@ -301,26 +342,39 @@ GtkWidget *buildSidebar() {
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(F.sidebar), GTK_SELECTION_BROWSE);
     for (int i = 0; i < (int)Section::Count; ++i) {
         GtkWidget *row = hbox(10);
+        // The icon, with room at its top right for the unread count when narrow.
+        GtkWidget *ico = gtk_overlay_new();
         GtkWidget *img = gtk_image_new_from_icon_name(kSectionIcon[i], GTK_ICON_SIZE_MENU);
-        gtk_box_pack_start(GTK_BOX(row), img, false, false, 0);
+        gtk_container_add(GTK_CONTAINER(ico), img);
+        F.sideIcons.push_back(img);
+        gtk_box_pack_start(GTK_BOX(row), ico, false, false, 0);
         GtkWidget *l = label(kSectionName[i], nullptr, false);
         gtk_label_set_xalign(GTK_LABEL(l), 0);
+        gtk_widget_set_no_show_all(l, true);
+        F.sideLabels.push_back(l);
         gtk_box_pack_start(GTK_BOX(row), l, true, true, 0);
         if (i == (int)Section::Messages) {
             F.badge = label("0", "badge", false);
             gtk_widget_set_no_show_all(F.badge, true);
             gtk_widget_set_valign(F.badge, GTK_ALIGN_CENTER);
             gtk_box_pack_end(GTK_BOX(row), F.badge, false, false, 0);
+            F.railBadge = label("0", "badge", false);
+            addClass(F.railBadge, "rail-badge");
+            gtk_widget_set_no_show_all(F.railBadge, true);
+            gtk_widget_set_halign(F.railBadge, GTK_ALIGN_END);
+            gtk_widget_set_valign(F.railBadge, GTK_ALIGN_START);
+            gtk_overlay_add_overlay(GTK_OVERLAY(ico), F.railBadge);
         }
+        gtk_widget_set_tooltip_text(row, kSectionName[i]);
         gtk_list_box_insert(GTK_LIST_BOX(F.sidebar), row, -1);
+        F.sideRows.push_back(row);
     }
     g_signal_connect(F.sidebar, "row-activated", G_CALLBACK(+[](GtkListBox *, GtkListBoxRow *row, gpointer) {
         section((Section)gtk_list_box_row_get_index(row));
-        if (!F.wide) showOverlaySidebar(false);
+        if (F.mode == Frame::Tiny) showOverlaySidebar(false);
     }), nullptr);
     GtkWidget *box = vbox(0);
     addClass(box, "platy-sidebar");
-    gtk_widget_set_size_request(box, 190, -1);
     GtkWidget *sc = gtk_scrolled_window_new(nullptr, nullptr);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_container_add(GTK_CONTAINER(sc), F.sidebar);
@@ -330,7 +384,10 @@ GtkWidget *buildSidebar() {
     gtk_widget_set_margin_bottom(ver, 6);
     gtk_widget_set_margin_start(ver, 14);
     gtk_label_set_xalign(GTK_LABEL(ver), 0);
+    gtk_widget_set_no_show_all(ver, true);
     gtk_box_pack_end(GTK_BOX(box), ver, false, false, 0);
+    F.version = ver;
+    F.sideBox = box;
     return box;
 }
 
@@ -365,7 +422,7 @@ GtkWidget *buildHeader() {
 gboolean onKey(GtkWidget *, GdkEventKey *e, gpointer) {
     const bool ctrl = e->state & GDK_CONTROL_MASK;
     if (e->keyval == GDK_KEY_Escape) {
-        if (!F.wide && gtk_revealer_get_reveal_child(GTK_REVEALER(F.overlayRev))) {
+        if (F.mode == Frame::Tiny && gtk_revealer_get_reveal_child(GTK_REVEALER(F.overlayRev))) {
             showOverlaySidebar(false);
             return true;
         }
@@ -653,6 +710,7 @@ void startFrame() {
     gtk_container_add(GTK_CONTAINER(overlay), body);
     F.dockSlot = vbox(0);
     gtk_box_pack_start(GTK_BOX(body), F.dockSlot, false, false, 0);
+    gtk_box_pack_start(GTK_BOX(F.dockSlot), buildSidebar(), true, true, 0);
     F.stack = gtk_stack_new();
     gtk_stack_set_transition_type(GTK_STACK(F.stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
     gtk_stack_set_transition_duration(GTK_STACK(F.stack), 120);
@@ -673,8 +731,6 @@ void startFrame() {
             gtk_widget_hide(GTK_WIDGET(o));
     }), nullptr);
 
-    F.sidebarTop = buildSidebar();
-    gtk_box_pack_start(GTK_BOX(F.dockSlot), F.sidebarTop, true, true, 0);
 
     F.pages[(int)Section::Home] = makeHomePage();
     F.pages[(int)Section::Messages] = makeMessagesPage();
@@ -690,11 +746,11 @@ void startFrame() {
 
     messagesSetIncomingHook(onIncoming);
     gtk_widget_show_all(gtk_bin_get_child(GTK_BIN(F.win)));
-    gtk_widget_hide(F.badge);
     // Lay out for the screen before the window first shows: the wide layout's
     // minimum would otherwise open the window wider than a small screen.
     F.width = dw;
-    F.wide = dw >= kWideMin;
+    F.mode = modeFor(dw);
+    F.wide = F.mode == Frame::Wide;
     F.laidOut = true;
     applyLayout();
     gtk_widget_show(F.win);

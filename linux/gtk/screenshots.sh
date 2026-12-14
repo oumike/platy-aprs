@@ -3,7 +3,7 @@
 # Screenshots of the desktop app at several window sizes, under Xvfb in the
 # build container (run linux/build.sh first). The app gets a throwaway data
 # directory with a receive-only APRS-IS login, so there is live traffic to show
-# and nothing is ever sent.
+# and nothing is ever sent, and a few stored conversations.
 #   linux/gtk/screenshots.sh [WxH ...]    -> linux/build/shots/<WxH>-<n>-<section>.png
 #                                            and a contact sheet, sheet-<WxH>.png
 #   WAIT=<s> sets how long the app runs before the first shot (traffic to show).
@@ -25,6 +25,16 @@ cat >"$PLATY_HOME/fs/config.json" <<EOF
  "beacon":{"mode":"off","lat":39.9612,"lon":-82.9988},
  "aprsis":{"enabled":true,"passcode":1,"filter":"r/39.96/-83.0/250"},
  "rfLink":"off"}
+EOF
+# A few conversations, one unread, for the Messages page.
+mkdir -p "$PLATY_HOME/sd/platy"
+now=$(date +%s)
+cat >"$PLATY_HOME/sd/platy/messages.json" <<EOF
+{"nextId":4,"messages":[
+ {"peer":"KD8ABC-7","out":false,"state":0,"text":"Heard you on the digi this morning, 73","epoch":$((now-7200)),"via":3},
+ {"peer":"KD8ABC-7","out":true,"state":2,"id":"1","text":"Thanks! Testing the new LoRa iGate","epoch":$((now-7000))},
+ {"peer":"W8XYZ-9","out":true,"state":4,"id":"2","text":"Are you at the hamfest?","epoch":$((now-3600))},
+ {"peer":"N8QRS","out":false,"state":0,"unread":true,"text":"Net starts at 8 on 146.94","epoch":$((now-600)),"via":2}]}
 EOF
 d=90
 for size in $SIZES; do

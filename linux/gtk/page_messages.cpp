@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Messages: the conversations on the left and the open one on the right when
-// the window is wide; one at a time, with Back, when it is narrow.
+// the window is wide; when it is narrow, the open one under a drop-down list
+// of the conversations.
 #include <Arduino.h>
 
 #include <algorithm>
@@ -21,6 +22,29 @@ std::string upperTrim(std::string s) {
 
 const char *peerOf(GtkListBoxRow *row) { return (const char *)g_object_get_data(G_OBJECT(row), "peer"); }
 
+// The ⋯ menu: what applies to every conversation.
+GtkWidget *moreButton() {
+    GtkWidget *more = gtk_menu_button_new();
+    gtk_widget_set_tooltip_text(more, "More");
+    gtk_button_set_image(GTK_BUTTON(more), gtk_image_new_from_icon_name("view-more-symbolic", GTK_ICON_SIZE_BUTTON));
+    GtkWidget *menu = gtk_menu_new();
+    auto item = [menu](const char *text, void (*f)()) {
+        GtkWidget *mi = gtk_menu_item_new_with_label(text);
+        g_signal_connect(mi, "activate", G_CALLBACK(+[](GtkMenuItem *, gpointer fn) {
+            reinterpret_cast<void (*)()>(fn)();
+        }), reinterpret_cast<gpointer>(f));
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
+    };
+    item("Mark all read", [] { messagesMarkAllRead(); });
+    item("Delete all conversations", [] {
+        if (confirm("Delete every conversation, including messages still being sent?", "Delete all"))
+            messagesDeleteAll();
+    });
+    gtk_widget_show_all(menu);
+    gtk_menu_button_set_popup(GTK_MENU_BUTTON(more), menu);
+    return more;
+}
+
 class MessagesPage : public Page {
 public:
     MessagesPage() {
@@ -33,25 +57,7 @@ public:
         gtk_container_set_border_width(GTK_CONTAINER(bar), 6);
         gtk_box_pack_start(GTK_BOX(bar), button("New message", [this] { newMessage(); }, "accent"), false, false,
                            0);
-        GtkWidget *more = gtk_menu_button_new();
-        gtk_button_set_image(GTK_BUTTON(more), gtk_image_new_from_icon_name("view-more-symbolic",
-                                                                            GTK_ICON_SIZE_BUTTON));
-        GtkWidget *menu = gtk_menu_new();
-        auto item = [menu](const char *text, void (*f)()) {
-            GtkWidget *mi = gtk_menu_item_new_with_label(text);
-            g_signal_connect(mi, "activate", G_CALLBACK(+[](GtkMenuItem *, gpointer fn) {
-                reinterpret_cast<void (*)()>(fn)();
-            }), reinterpret_cast<gpointer>(f));
-            gtk_menu_shell_append(GTK_MENU_SHELL(menu), mi);
-        };
-        item("Mark all read", [] { messagesMarkAllRead(); });
-        item("Delete all conversations", [] {
-            if (confirm("Delete every conversation, including messages still being sent?", "Delete all"))
-                messagesDeleteAll();
-        });
-        gtk_widget_show_all(menu);
-        gtk_menu_button_set_popup(GTK_MENU_BUTTON(more), menu);
-        gtk_box_pack_end(GTK_BOX(bar), more, false, false, 0);
+        gtk_box_pack_end(GTK_BOX(bar), moreButton(), false, false, 0);
         gtk_box_pack_start(GTK_BOX(left_), bar, false, false, 0);
         threads_ = gtk_list_box_new();
         addClass(threads_, "platy-list");
@@ -71,12 +77,42 @@ public:
         sep_ = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
         gtk_box_pack_start(GTK_BOX(root_), sep_, false, false, 0);
 
+        // Narrow: the conversations as a drop-down list, over the open one.
+        rightCol_ = vbox(0);
+        narrowBar_ = hbox(6);
+        gtk_container_set_border_width(GTK_CONTAINER(narrowBar_), 6);
+        combo_ = gtk_combo_box_text_new();
+        gtk_widget_set_tooltip_text(combo_, "Conversations");
+        GList *cells = gtk_cell_layout_get_cells(GTK_CELL_LAYOUT(combo_));
+        for (GList *c = cells; c; c = c->next) g_object_set(c->data, "ellipsize", PANGO_ELLIPSIZE_END, nullptr);
+        g_list_free(cells);
+        onChanged(combo_, [this] {
+            if (syncing_) return;
+            const char *id = gtk_combo_box_get_active_id(GTK_COMBO_BOX(combo_));
+            if (id && *id) openPeer(id);
+            else closePeer();
+        });
+        GtkWidget *newBtn = gtk_button_new_from_icon_name("mail-message-new-symbolic", GTK_ICON_SIZE_BUTTON);
+        gtk_widget_set_tooltip_text(newBtn, "New message");
+        onClicked(newBtn, [this] { newMessage(); });
+        gtk_box_pack_start(GTK_BOX(narrowBar_), combo_, true, true, 0);
+        gtk_box_pack_start(GTK_BOX(narrowBar_), newBtn, false, false, 0);
+        gtk_box_pack_start(GTK_BOX(narrowBar_), moreButton(), false, false, 0);
+        gtk_widget_show_all(narrowBar_);
+        gtk_widget_set_no_show_all(narrowBar_, true);   // after: show_all skips a no-show-all widget's children
+        gtk_box_pack_start(GTK_BOX(rightCol_), narrowBar_, false, false, 0);
+        narrowSep_ = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+        gtk_widget_set_no_show_all(narrowSep_, true);
+        gtk_box_pack_start(GTK_BOX(rightCol_), narrowSep_, false, false, 0);
+
         // The open conversation.
         right_ = gtk_stack_new();
-        GtkWidget *pick = label("Pick a conversation, or start a new one.", "dim", true);
-        gtk_label_set_xalign(GTK_LABEL(pick), 0.5);
-        gtk_label_set_justify(GTK_LABEL(pick), GTK_JUSTIFY_CENTER);
-        gtk_stack_add_named(GTK_STACK(right_), pick, "none");
+        pick_ = label("", "dim", true);
+        gtk_label_set_xalign(GTK_LABEL(pick_), 0.5);
+        gtk_label_set_justify(GTK_LABEL(pick_), GTK_JUSTIFY_CENTER);
+        gtk_widget_set_margin_start(pick_, 12);
+        gtk_widget_set_margin_end(pick_, 12);
+        gtk_stack_add_named(GTK_STACK(right_), pick_, "none");
         GtkWidget *conv = vbox(0);
         GtkWidget *ch = hbox(6);
         gtk_container_set_border_width(GTK_CONTAINER(ch), 6);
@@ -118,20 +154,13 @@ public:
         gtk_box_pack_start(GTK_BOX(comp), sendBtn_, false, false, 0);
         gtk_box_pack_start(GTK_BOX(conv), comp, false, false, 0);
         gtk_stack_add_named(GTK_STACK(right_), conv, "conv");
-        gtk_box_pack_start(GTK_BOX(root_), right_, true, true, 0);
+        gtk_box_pack_start(GTK_BOX(rightCol_), right_, true, true, 0);
+        gtk_box_pack_start(GTK_BOX(root_), rightCol_, true, true, 0);
         buildQuickMenu();
     }
 
     GtkWidget *widget() override { return root_; }
-    std::string title() const override { return (!wide_ && !peer_.empty()) ? peer_ : "Messages"; }
-    bool canBack() const override { return !wide_ && !peer_.empty(); }
-    bool back() override {
-        if (peer_.empty()) return false;
-        peer_.clear();
-        gtk_list_box_unselect_all(GTK_LIST_BOX(threads_));
-        showPanes();
-        return true;
-    }
+    std::string title() const override { return "Messages"; }
     void layout(bool wide) override {
         wide_ = wide;
         showPanes();
@@ -167,33 +196,54 @@ public:
         setText(peerLbl_, peer_);
         gtk_entry_set_text(GTK_ENTRY(entry_), "");
         selectRow();
+        rebuildCombo();
         rebuildConversation();
         showPanes();
         gtk_widget_grab_focus(entry_);
-        retitle();
+    }
+
+    void closePeer() {
+        peer_.clear();
+        gtk_list_box_unselect_all(GTK_LIST_BOX(threads_));
+        rebuildCombo();
+        showPanes();
     }
 
 private:
     void showPanes() {
         const bool open = !peer_.empty();
         gtk_stack_set_visible_child_name(GTK_STACK(right_), open ? "conv" : "none");
-        if (wide_) {
-            gtk_widget_show(left_);
-            gtk_widget_show(sep_);
-            gtk_widget_show(right_);
-            gtk_widget_set_size_request(left_, 260, -1);
-            gtk_widget_set_visible(peerLbl_, true);
-            gtk_box_set_child_packing(GTK_BOX(root_), left_, false, false, 0, GTK_PACK_START);
-        } else {
-            gtk_widget_set_visible(left_, !open);
-            gtk_widget_hide(sep_);
-            gtk_widget_set_visible(right_, open);
-            gtk_widget_set_size_request(left_, -1, -1);
-            // The header already names the station.
-            gtk_widget_set_visible(peerLbl_, false);
-            gtk_box_set_child_packing(GTK_BOX(root_), left_, true, true, 0, GTK_PACK_START);
+        gtk_widget_set_visible(left_, wide_);
+        gtk_widget_set_visible(sep_, wide_);
+        gtk_widget_set_visible(narrowBar_, !wide_);
+        gtk_widget_set_visible(narrowSep_, !wide_);
+        // Narrow, the drop-down list names the station.
+        gtk_widget_set_visible(peerLbl_, wide_);
+        setText(pick_, !wide_ ? "Pick a conversation from the list above, or start a new one."
+                       : messagesThreads().empty() ? "No conversation open. Start one with New message."
+                                                   : "Pick a conversation, or start a new one.");
+    }
+
+    // The drop-down list: a "pick one" entry, then every conversation (and the
+    // open one, before its first message).
+    void rebuildCombo() {
+        syncing_ = true;
+        gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(combo_));
+        const auto &threads = messagesThreads();
+        const std::string head = threads.empty() ? std::string("No conversations")
+                                                 : "Conversations (" + std::to_string(threads.size()) + ")";
+        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo_), "", head.c_str());
+        bool listed = false;
+        for (const ChatThread &t : threads) {
+            std::string text = t.peer.c_str();
+            if (t.unread) text += "  \xE2\x80\xA2 " + std::to_string(t.unread) + " new";
+            gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo_), t.peer.c_str(), text.c_str());
+            if (peer_ == t.peer.c_str()) listed = true;
         }
-        retitle();
+        if (!peer_.empty() && !listed)
+            gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo_), peer_.c_str(), peer_.c_str());
+        gtk_combo_box_set_active_id(GTK_COMBO_BOX(combo_), peer_.c_str());
+        syncing_ = false;
     }
 
     void selectRow() {
@@ -235,6 +285,8 @@ private:
             gtk_list_box_insert(GTK_LIST_BOX(threads_), row, -1);
         }
         selectRow();
+        rebuildCombo();
+        showPanes();
     }
 
     void rebuildConversation() {
@@ -347,11 +399,12 @@ private:
         if (peer_.empty()) return;
         if (!confirm("Delete the conversation with " + peer_ + "?", "Delete")) return;
         messagesDeleteThread(peer_.c_str());
-        peer_.clear();
-        showPanes();
+        closePeer();
     }
 
     GtkWidget *root_, *left_, *sep_, *right_, *threads_, *empty_;
+    GtkWidget *rightCol_, *narrowBar_, *narrowSep_, *combo_, *pick_;
+    bool syncing_ = false;   // rebuilding the drop-down list, not the user picking
     GtkWidget *peerLbl_, *bubbles_, *convScroll_, *hint_, *entry_, *quick_, *count_, *sendBtn_;
     std::string peer_;
     bool wide_ = true;

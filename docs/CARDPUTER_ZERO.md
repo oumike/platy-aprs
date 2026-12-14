@@ -27,8 +27,10 @@ app starts, under **Internet** and under a **Radio** submenu.
 ## The desktop app
 
 The window adapts to its size: from about 720 px wide it shows a sidebar and two-pane views (a conversation list
-beside the open conversation, the station list beside the details); narrower, the sidebar slides in from the ☰
-button and the panes open one at a time with a Back button. It works down to 320×240.
+beside the open conversation, the station list beside the details). Narrower, the sidebar shrinks to a rail of
+icons, Messages swaps its conversation list for a dropdown of all conversations, and other two-pane views open one
+pane at a time with a Back button. Below about 400 px the sidebar slides in from the ☰ button instead. It works
+down to 320×240.
 
 - **Home:** station, RF link, APRS-IS, GPS, traffic and network at a glance; beacon now; connect the TNC.
 - **Messages:** conversations, with retries for failed messages and quick messages.
