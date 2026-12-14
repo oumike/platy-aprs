@@ -353,7 +353,8 @@ After the screen timeout with no input, the backlight dims for the last 10 secon
 either the **screensaver** (the platy drifting around a dark screen at 20% backlight) or **screen off**. Set the
 timeout under **Settings → Screen timeout** (each press steps to the next choice) and the choice under
 **Settings → At timeout**, or both on the web **Device** tab. The timeout runs 15 s to 60 min, or Never; the
-default is 30 s with the screensaver.
+default is 30 s with the screensaver. The CardputerZero has neither: its system turns the screen off, set in the
+launcher's Settings.
 
 While the screen is locked, key presses and touches are ignored rather than acted on unseen, and only the board's
 wake gesture unlocks it. For 3 seconds after it locks nothing can unlock it, so the press that locked it can't

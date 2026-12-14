@@ -17,7 +17,9 @@
 #define HAS_SD_CARD        1
 #define HAS_BLE            1    // BlueZ (linux/platy/ble_kiss_linux.cpp)
 #define HAS_KISS_HOST      1    // KISS over TCP (Direwolf, ...) or a serial TNC
-#define HAS_SCREENSAVER    0    // the timeout turns the LCD off
+#define HAS_SCREENSAVER    0
+// The system blanks the screen (the launcher's Settings), so Platy has no timeout.
+#define HAS_SCREEN_TIMEOUT 0
 
 // The host runs other services; the web config takes an unprivileged port.
 #define WEB_PORT           8073

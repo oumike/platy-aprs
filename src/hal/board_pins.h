@@ -3,7 +3,7 @@
 // capability flags: BOARD_NAME, HAS_TOUCH, HAS_KEYBOARD, HAS_BUZZER (piezo),
 // LORA_CHIP_LR1110 / LORA_CHIP_SX1262 / LORA_CHIP_TANMATSU, SD_USE_MMC, and optionally
 // HAS_SD_CARD, HAS_BATTERY and HAS_WAKE_BUTTON (default 1), SD_USE_SOFT_SPI,
-// HAS_I2S_AUDIO, HAS_ES8311, HAS_ES8156, HAS_BLE (default 1), HAS_KISS_HOST and PLATY_LINUX (Linux builds), HAS_SCREENSAVER (default 1), HAS_NOTIFY_LED, HAS_KB_BLINK, HAS_ROTATION and HAS_EINK (default 0).
+// HAS_I2S_AUDIO, HAS_ES8311, HAS_ES8156, HAS_BLE (default 1), HAS_KISS_HOST and PLATY_LINUX (Linux builds), HAS_SCREEN_TIMEOUT and HAS_SCREENSAVER (default 1), HAS_NOTIFY_LED, HAS_KB_BLINK, HAS_ROTATION and HAS_EINK (default 0).
 #if defined(DEVICE_M9)
 #include "pins_m9.h"
 #elif defined(DEVICE_WIO_TRACKER_L2)
@@ -65,6 +65,9 @@
 #endif
 #ifndef HAS_KISS_HOST
 #define HAS_KISS_HOST 0  // KISS over TCP / a serial port (Linux builds)
+#endif
+#ifndef HAS_SCREEN_TIMEOUT
+#define HAS_SCREEN_TIMEOUT 1   // the screen turns off after g_config.screenOnSecs idle
 #endif
 #ifndef HAS_SCREENSAVER
 #define HAS_SCREENSAVER 1   // at the timeout the screen can show the screensaver

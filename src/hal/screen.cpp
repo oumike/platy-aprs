@@ -187,7 +187,7 @@ void screenLoop() {
         if (s_saverFromTap && now - s_saverSinceMs > ms) lock(ScreenState::Off, false, "saver timeout");
         return;
     }
-    if (s_state != ScreenState::On || g_config.screenOnSecs == 0) return;
+    if (!HAS_SCREEN_TIMEOUT || s_state != ScreenState::On || g_config.screenOnSecs == 0) return;
     const uint32_t idle = now - s_lastActivityMs;
     const uint32_t timeout = g_config.screenOnSecs * 1000UL;
     if (idle > timeout) {

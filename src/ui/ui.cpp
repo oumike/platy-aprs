@@ -3429,6 +3429,7 @@ void openSettings() {
     addItem(list, grp, LV_SYMBOL_EDIT, EL("Quick messages", "Quick msgs"), [](lv_event_t *) { openQuickMsgs(); });
     addItem(list, grp, LV_SYMBOL_GPS, EL("GPS & beacon", "GPS/beacon"), [](lv_event_t *) { openGps(); });
     addItem(list, grp, LV_SYMBOL_SHUFFLE, "Connections", [](lv_event_t *) { openConnections(); });
+#if HAS_SCREEN_TIMEOUT
     // Cycles through the timeout choices; the label shows the current one.
     lv_obj_t *to = addItem(list, grp, LV_SYMBOL_EYE_CLOSE, "", [](lv_event_t *e) {
         int i = 0;
@@ -3450,6 +3451,7 @@ void openSettings() {
     });
     lv_label_set_text(lv_obj_get_child(ss, 1), g_config.screenSaver ? EL("At timeout: Screensaver", "Saver: On") : EL("At timeout: Screen off", "Saver: Off"));
 #endif
+#endif  // HAS_SCREEN_TIMEOUT
 #if !HAS_EINK
     lv_obj_t *br = addItem(list, grp, LV_SYMBOL_EYE_OPEN, "", [](lv_event_t *e) {
         openSlider((lv_obj_t *)lv_event_get_target(e), kBrightnessSlider);
