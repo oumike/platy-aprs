@@ -86,3 +86,5 @@ bool sdLogDelete(const String &name) {
     if (name == s_bufFile) s_buf = "";
     return sdFs().remove(p);
 }
+
+void sdLogFlush() { flush(); }

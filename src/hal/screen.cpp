@@ -191,7 +191,7 @@ void screenLoop() {
     const uint32_t idle = now - s_lastActivityMs;
     const uint32_t timeout = g_config.screenOnSecs * 1000UL;
     if (idle > timeout) {
-        lock(g_config.screenSaver ? ScreenState::Saver : ScreenState::Off, false, "timeout");
+        lock(HAS_SCREENSAVER && g_config.screenSaver ? ScreenState::Saver : ScreenState::Off, false, "timeout");
     } else if (!s_dimmed && timeout > kPreSleepDimMs && idle > timeout - kPreSleepDimMs) {
         // Step the backlight down for the tail of the timeout, as a warning.
         uint8_t dim = (uint8_t)((uint32_t)g_config.brightness * kPreSleepDimPct / 100U);

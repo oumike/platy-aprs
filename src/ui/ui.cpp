@@ -22,6 +22,9 @@
 #include "services/router.h"
 #include "transport/ble_kiss.h"
 #include "transport/lora_aprs.h"
+#if HAS_KISS_HOST
+#include "transport/kiss_host.h"
+#endif
 #include "util/geo.h"
 #include "ui/map_view.h"
 #include "aprs/gating.h"
@@ -671,8 +674,15 @@ void isRxBlink() {
 
 void rxBlinkTimer(lv_timer_t *) {
     isRxBlink();
-    const bool lora = g_config.rfLink == RfLink::Lora;
+    // The LoRa radio and a host KISS TNC both show in the Bluetooth slot.
+    const bool lora = g_config.rfLink == RfLink::Lora || rfLinkIsKissHost(g_config.rfLink);
+#if HAS_KISS_HOST
+    const uint32_t rx = rfLinkIsKissHost(g_config.rfLink) ? g_kissHost.status().rxFrames
+                        : lora                            ? g_lora.status().rxFrames
+                                                          : g_ble.status().rxFrames;
+#else
     const uint32_t rx = lora ? g_lora.status().rxFrames : g_ble.status().rxFrames;
+#endif
     uint32_t &seen = lora ? s_rxSeenLora : s_rxSeenBle;
     if (rx == seen) return;
     seen = rx;
@@ -683,6 +693,10 @@ void rxBlinkTimer(lv_timer_t *) {
     s_rxBlinkMs = now;
     blink(icon, 150, 0);
 }
+
+#if HAS_KISS_HOST
+uint32_t s_sbKissLastTx = 0;
+#endif
 
 void updateStatusBar() {
 
@@ -717,6 +731,19 @@ void updateStatusBar() {
     }
     s_sbIsLastTx = is.txLines;
 
+#if HAS_KISS_HOST
+    if (rfLinkIsKissHost(g_config.rfLink)) {
+        const KissHostStatus k = g_kissHost.status();
+        const bool tx = k.txFrames != s_sbKissLastTx;
+        s_sbKissLastTx = k.txFrames;
+        lv_label_set_text(s_sbBt, tx ? "KISS " LV_SYMBOL_UPLOAD : "KISS");
+        lv_obj_set_style_text_color(s_sbBt,
+                                    k.state == KissHostState::Connected ? kGreen
+                                    : k.state == KissHostState::Off     ? kSbOff
+                                                                        : kAmber,
+                                    0);
+    } else
+#endif
     if (g_config.rfLink == RfLink::Lora || !HAS_BLE) {
         // No Bluetooth: the radio's indicator, grey while the link is off.
         const LoraState ls = g_config.rfLink == RfLink::Lora ? g_lora.status().state : LoraState::Off;
@@ -2109,7 +2136,11 @@ void refreshWifi() {
     t += w.staConnected   ? "Connected  IP " + w.staIp + "  " + String(w.rssi) + " dBm\n"
          : w.staConfigured ? String("Connecting...\n")
                            : String("Not connected\n");
+#if PLATY_LINUX
+    t += "Web: http://" + (w.staConnected ? w.staIp : String("localhost")) + ":" + String(WEB_PORT) + "\n";
+#else
     t += "Web: http://" + w.hostname + ".local\n";
+#endif
     if (w.apActive) {
         t += "Setup AP: " + w.apSsid + " (" + apReasonStr(w.apReason) + ")\n";
         t += "Open http://" + w.apIp + "  clients: " + String(w.apClients);
@@ -2539,9 +2570,158 @@ void openAprsIs() {
     pushScreen(scr, grp, refreshAprsIs);
 }
 
+// ── Station: callsign, SSID, symbol, comment, path ─────────────────────────
+
+struct {
+    lv_obj_t *call, *ssid, *symTable, *symCode, *comment, *path;
+} s_station;
+
+void stationSave() {
+    AppConfig next = g_config;
+    next.callsign = lv_textarea_get_text(s_station.call);
+    next.callsign.trim();
+    next.callsign.toUpperCase();
+    const char *ssid = lv_textarea_get_text(s_station.ssid);
+    const long n = *ssid ? atol(ssid) : 0;
+    next.ssid = n >= 0 && n <= 15 ? (uint8_t)n : 16;   // 16 fails validation
+    const char *t = lv_textarea_get_text(s_station.symTable);
+    const char *c = lv_textarea_get_text(s_station.symCode);
+    next.symbolTable = *t ? *t : '/';
+    next.symbolCode = *c ? *c : '\0';   // empty fails validation
+    next.comment = lv_textarea_get_text(s_station.comment);
+    next.comment.trim();
+    next.path = lv_textarea_get_text(s_station.path);
+    next.path.trim();
+    next.path.toUpperCase();
+    const String err = configValidate(next);
+    if (err.length()) {
+        toast(err);
+        return;
+    }
+    g_config = next;
+    configSave();   // beacons and the APRS-IS login pick up the change
+    toast("Station saved");
+}
+
+void openStation() {
+    lv_group_t *grp;
+    lv_obj_t *scr = newScreen(LV_SYMBOL_HOME " Station", &grp);
+    s_station.call = aprsIsField(scr, grp, "Callsign", "N0CALL", 6, g_config.callsign);
+    lv_textarea_set_accepted_chars(s_station.call, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789");
+    s_station.ssid = aprsIsField(scr, grp, "SSID (0-15, 0 = none)", "0", 2, String(g_config.ssid));
+    lv_textarea_set_accepted_chars(s_station.ssid, "0123456789");
+    s_station.symTable = aprsIsField(scr, grp, "Symbol table (/ or \\, or an overlay)", "/", 1,
+                                     String(g_config.symbolTable));
+    s_station.symCode = aprsIsField(scr, grp, "Symbol code", ">", 1, String(g_config.symbolCode));
+    s_station.comment = aprsIsField(scr, grp, "Comment", "Platy APRS", 43, g_config.comment);
+    s_station.path = aprsIsField(scr, grp, "Path", "WIDE1-1,WIDE2-1", 64, g_config.path);
+    lv_obj_t *b = lv_button_create(scr);
+    lv_label_set_text(lv_label_create(b), LV_SYMBOL_SAVE " Save");
+    lv_obj_add_event_cb(b, [](lv_event_t *) { stationSave(); }, LV_EVENT_CLICKED, nullptr);
+    lv_group_add_obj(grp, b);
+    makeNote(scr, "Symbols: / > car, / [ jogger, / - house, / k truck, \\ n overlay triangle.");
+    lv_obj_add_event_cb(scr, [](lv_event_t *) { s_station = {}; }, LV_EVENT_DELETE, nullptr);
+    pushScreen(scr, grp);
+}
+
+// Which KISS host link the Connections switch turns on: the last one used.
+RfLink s_kissKind = RfLink::KissTcp;
+
+#if HAS_KISS_HOST
+// ── KISS TNC on the host (Direwolf over TCP, or a serial TNC) ───────────────
+
+struct {
+    lv_obj_t *info, *kind, *host, *port, *device, *baud;
+    bool serial;
+} s_kiss;
+
+void refreshKiss() {
+    if (!s_kiss.info) return;
+    const KissHostStatus st = g_kissHost.status();
+    String t = rfLinkIsKissHost(g_config.rfLink) ? String("State: ") + kissHostStateName(st.state)
+                                                 : String("Off. Turn it on in Settings > Connections.");
+    if (st.endpoint.length()) t += "\n" + st.endpoint;
+    if (st.state == KissHostState::Connected) t += "\nRX " + String(st.rxFrames) + "  TX " + String(st.txFrames);
+    else if (st.lastError.length()) t += "\n" + st.lastError;
+    lv_label_set_text(s_kiss.info, t.c_str());
+}
+
+void kissShowKind() {
+    lv_label_set_text(lv_obj_get_child(s_kiss.kind, 0), s_kiss.serial ? "Link: serial port" : "Link: TCP (Direwolf)");
+    for (lv_obj_t *o : {s_kiss.host, s_kiss.port}) {
+        lv_obj_set_hidden(o, s_kiss.serial);
+        lv_obj_set_hidden(lv_obj_get_sibling(o, -1), s_kiss.serial);
+    }
+    for (lv_obj_t *o : {s_kiss.device, s_kiss.baud}) {
+        lv_obj_set_hidden(o, !s_kiss.serial);
+        lv_obj_set_hidden(lv_obj_get_sibling(o, -1), !s_kiss.serial);
+    }
+}
+
+void kissSave() {
+    AppConfig next = g_config;
+    next.kissHost = lv_textarea_get_text(s_kiss.host);
+    next.kissHost.trim();
+    const long port = atol(lv_textarea_get_text(s_kiss.port));
+    next.kissPort = port > 0 && port <= 65535 ? (uint16_t)port : 0;
+    next.kissDevice = lv_textarea_get_text(s_kiss.device);
+    next.kissDevice.trim();
+    const long baud = atol(lv_textarea_get_text(s_kiss.baud));
+    next.kissBaud = baud > 0 ? (uint32_t)baud : 9600;
+    s_kissKind = s_kiss.serial ? RfLink::KissSerial : RfLink::KissTcp;
+    if (rfLinkIsKissHost(next.rfLink)) next.rfLink = s_kissKind;
+    if (next.kissPort == 0) {
+        toast("Port must be 1-65535");
+        return;
+    }
+    const String err = configValidate(next);
+    if (err.length()) {
+        toast(err);
+        return;
+    }
+    g_config = next;
+    configSave();
+    g_kissHost.reconfigure();
+    g_ble.reconfigure();
+    g_lora.reconfigure();
+    toast("KISS TNC settings saved");
+}
+
+void openKiss() {
+    lv_group_t *grp;
+    lv_obj_t *scr = newScreen(LV_SYMBOL_SHUFFLE " KISS TNC", &grp);
+    s_kiss.serial = (rfLinkIsKissHost(g_config.rfLink) ? g_config.rfLink : s_kissKind) == RfLink::KissSerial;
+    s_kiss.info = lv_label_create(scr);
+    lv_obj_set_width(s_kiss.info, lv_pct(100));
+    lv_label_set_long_mode(s_kiss.info, LV_LABEL_LONG_WRAP);
+    s_kiss.kind = lv_button_create(scr);
+    lv_label_create(s_kiss.kind);
+    lv_obj_add_event_cb(s_kiss.kind, [](lv_event_t *) {
+        s_kiss.serial = !s_kiss.serial;
+        kissShowKind();
+    }, LV_EVENT_CLICKED, nullptr);
+    lv_group_add_obj(grp, s_kiss.kind);
+    s_kiss.host = aprsIsField(scr, grp, "Host", "localhost", 64, g_config.kissHost);
+    s_kiss.port = aprsIsField(scr, grp, "Port", "8001", 5, String(g_config.kissPort));
+    lv_textarea_set_accepted_chars(s_kiss.port, "0123456789");
+    s_kiss.device = aprsIsField(scr, grp, "Serial device", "/dev/ttyUSB0", 64, g_config.kissDevice);
+    s_kiss.baud = aprsIsField(scr, grp, "Baud", "9600", 6, String(g_config.kissBaud));
+    lv_textarea_set_accepted_chars(s_kiss.baud, "0123456789");
+    lv_obj_t *b = lv_button_create(scr);
+    lv_label_set_text(lv_label_create(b), LV_SYMBOL_SAVE " Save");
+    lv_obj_add_event_cb(b, [](lv_event_t *) { kissSave(); }, LV_EVENT_CLICKED, nullptr);
+    lv_group_add_obj(grp, b);
+    makeNote(scr, "Direwolf listens for KISS on TCP port 8001. A USB TNC is usually /dev/ttyUSB0 or /dev/ttyACM0.");
+    lv_obj_add_event_cb(scr, [](lv_event_t *) { s_kiss = {}; }, LV_EVENT_DELETE, nullptr);
+    kissShowKind();
+    refreshKiss();
+    pushScreen(scr, grp, refreshKiss);
+}
+#endif
+
 // ── Connections (APRS-IS, TNC, LoRa) ───────────────────────────────
 
-enum ConnKind { kConnAprsIs, kConnTnc, kConnLora, kConnCount };
+enum ConnKind { kConnAprsIs, kConnTnc, kConnLora, kConnKiss, kConnCount };
 
 struct {
     lv_obj_t *bg;
@@ -2554,6 +2734,7 @@ bool connOn(int k) {
     switch (k) {
         case kConnAprsIs: return g_config.aprsIsEnabled;
         case kConnTnc: return g_config.rfLink == RfLink::Ble;
+        case kConnKiss: return rfLinkIsKissHost(g_config.rfLink);
         default: return g_config.rfLink == RfLink::Lora;
     }
 }
@@ -2563,6 +2744,9 @@ String connState(int k) {
     switch (k) {
         case kConnAprsIs: return aprsIsStatus().state;
         case kConnTnc: return bleStateName(g_ble.status().state);
+#if HAS_KISS_HOST
+        case kConnKiss: return kissHostStateName(g_kissHost.status().state);
+#endif
         default: return loraStateName(g_lora.status().state);
     }
 }
@@ -2582,11 +2766,15 @@ void connSet(int k, bool on) {
         g_config.aprsIsEnabled = on;
         configSave();
     } else {
-        const RfLink mine = k == kConnTnc ? RfLink::Ble : RfLink::Lora;
+        const RfLink mine = k == kConnTnc ? RfLink::Ble : k == kConnKiss ? s_kissKind : RfLink::Lora;
         if (on) g_config.rfLink = mine;
-        else if (g_config.rfLink == mine) g_config.rfLink = RfLink::Off;
+        else if (g_config.rfLink == mine || (k == kConnKiss && rfLinkIsKissHost(g_config.rfLink)))
+            g_config.rfLink = RfLink::Off;
         configSave();
         g_lora.reconfigure();
+#if HAS_KISS_HOST
+        g_kissHost.reconfigure();
+#endif
         if (on && k == kConnTnc && g_config.tncAddress.length()) g_ble.connectNow();
         else g_ble.reconfigure();
     }
@@ -2620,9 +2808,11 @@ void openConnections() {
     lv_label_set_text(lv_label_create(box), "Connections");
 
     s_conn.grp = lv_group_create();
-    static const char *const kNames[kConnCount] = {"APRS-IS", "TNC " LV_SYMBOL_BLUETOOTH, "LoRa"};
+    static const char *const kNames[kConnCount] = {"APRS-IS", "TNC " LV_SYMBOL_BLUETOOTH, "LoRa", "KISS TNC"};
+    if (rfLinkIsKissHost(g_config.rfLink)) s_kissKind = g_config.rfLink;
     for (int k = 0; k < kConnCount; k++) {
         if (!HAS_BLE && k == kConnTnc) continue;
+        if (!HAS_KISS_HOST && k == kConnKiss) continue;
         // [switch] [Name ........ state >]: the switch turns it on/off, the button opens its settings.
         lv_obj_t *row = lv_obj_create(box);
         lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
@@ -2658,8 +2848,8 @@ void openConnections() {
         }, LV_EVENT_CLICKED, (void *)(intptr_t)k);
         lv_group_add_obj(s_conn.grp, b);
     }
-#if HAS_BLE
-    makeNote(box, "TNC and LoRa are one radio link: turning one on turns the other off.");
+#if HAS_BLE || HAS_KISS_HOST
+    makeNote(box, "The radio links are one at a time: turning one on turns the others off.");
 #endif
     lv_obj_t *close = lv_button_create(box);
     lv_obj_set_width(close, lv_pct(100));
@@ -2684,6 +2874,9 @@ void closeConnections(int open) {
     if (open == kConnAprsIs) openAprsIs();
     else if (open == kConnTnc) openTnc();
     else if (open == kConnLora) openLora();
+#if HAS_KISS_HOST
+    else if (open == kConnKiss) openKiss();
+#endif
 }
 
 // ── Backup ───────────────────────────────────────────────────────────────────
@@ -2802,34 +2995,46 @@ lv_obj_t *buildSplash(const char *footer) {
     // About), make one block centred in the free area. The image is 240x132;
     // its speech bubble spans (0..88, 2..34) within it, top left, coming out
     // of the bill.
-    // CrowPanel 5.0: everything at kSp times.
-    const int blockH = (footer ? 162 : 180) * kSp;
+    // CrowPanel 5.0: everything at kSp times. Short panels (CardputerZero,
+    // 170 px) shrink the image until the block fits; the text keeps its size.
+    int imgH = 132 * kSp;
+    const int textH = (footer ? 30 : 48) * kSp;   // title (and tagline) below the image
+    const int avail = areaBottom - areaTop - 8;
+    if (imgH + textH > avail) imgH = LV_MAX(avail - textH, 66);
+    const int imgW = 240 * imgH / 132;
+    const int blockH = imgH + textH;
     const int top = areaTop + (areaBottom - areaTop - blockH) / 2;
-    const int left = (lv_display_get_horizontal_resolution(lv_display_get_default()) - 240 * kSp) / 2;
+    const int left = (lv_display_get_horizontal_resolution(lv_display_get_default()) - imgW) / 2;
     lv_obj_t *img = lv_image_create(scr);
     lv_image_set_src(img, kSplashImg);
     lv_obj_set_pos(img, left, top);
+    if (imgH != 132 * kSp) {
+        lv_obj_set_size(img, imgW, imgH);
+        lv_image_set_inner_align(img, LV_IMAGE_ALIGN_STRETCH);
+    }
 
+    // "CQ CQ" centred on the bubble, scaled with the image.
+    const lv_font_t *cqFont = uiFont(kSp > 1 ? 24 : imgH < 120 ? 12 : 16);
     lv_obj_t *cq = lv_label_create(scr);
     lv_label_set_text(cq, "CQ CQ");
-    lv_obj_set_style_text_font(cq, uiFont(kSp > 1 ? 24 : 16), 0);
+    lv_obj_set_style_text_font(cq, cqFont, 0);
     lv_obj_set_style_text_color(cq, mono ? lv_color_black() : lv_color_hex(0x15506A), 0);
     lv_obj_set_style_text_align(cq, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_width(cq, 88 * kSp);
-    lv_obj_set_pos(cq, left, top + (2 + 8) * kSp + (kSp > 1 ? 2 : 0));
+    lv_obj_set_width(cq, 88 * imgW / 240);
+    lv_obj_set_pos(cq, left, top + 18 * imgH / 132 - lv_font_get_line_height(cqFont) / 2);
 
     lv_obj_t *title = lv_label_create(scr);
     lv_label_set_text(title, APP_NAME);
     lv_obj_set_style_text_font(title, uiFont(20), 0);
     lv_obj_set_style_text_color(title, mono ? lv_color_black() : lv_color_white(), 0);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, top + 138 * kSp);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, top + imgH + 6 * kSp);
 
     if (footer) return scr;
     lv_obj_t *tag = lv_label_create(scr);
     lv_label_set_text(tag, "APRS in your pocket");
     lv_obj_set_style_text_font(tag, uiFont(14), 0);
     lv_obj_set_style_text_color(tag, mono ? lv_color_black() : lv_color_hex(0xFFC440), 0);
-    lv_obj_align(tag, LV_ALIGN_TOP_MID, 0, top + 164 * kSp);
+    lv_obj_align(tag, LV_ALIGN_TOP_MID, 0, top + imgH + 32 * kSp);
     return scr;
 }
 
@@ -3219,6 +3424,7 @@ void openSettings() {
     lv_group_t *grp;
     lv_obj_t *scr = newScreen(LV_SYMBOL_SETTINGS " Settings", &grp);
     lv_obj_t *list = makeList(scr);
+    addItem(list, grp, LV_SYMBOL_HOME, "Station", [](lv_event_t *) { openStation(); });
     addItem(list, grp, LV_SYMBOL_WIFI, "Wi-Fi", [](lv_event_t *) { openWifi(true); });
     addItem(list, grp, LV_SYMBOL_EDIT, EL("Quick messages", "Quick msgs"), [](lv_event_t *) { openQuickMsgs(); });
     addItem(list, grp, LV_SYMBOL_GPS, EL("GPS & beacon", "GPS/beacon"), [](lv_event_t *) { openGps(); });
@@ -3235,6 +3441,7 @@ void openSettings() {
     });
     lv_label_set_text(lv_obj_get_child(to, 1),
                       (String(EL("Screen timeout: ", "Sleep: ")) + screenTimeoutLabel(g_config.screenOnSecs)).c_str());
+#if HAS_SCREENSAVER
     lv_obj_t *ss = addItem(list, grp, LV_SYMBOL_IMAGE, "", [](lv_event_t *e) {
         g_config.screenSaver = !g_config.screenSaver;
         configSave();
@@ -3242,6 +3449,7 @@ void openSettings() {
         lv_label_set_text(lv_obj_get_child(b, 1), g_config.screenSaver ? EL("At timeout: Screensaver", "Saver: On") : EL("At timeout: Screen off", "Saver: Off"));
     });
     lv_label_set_text(lv_obj_get_child(ss, 1), g_config.screenSaver ? EL("At timeout: Screensaver", "Saver: On") : EL("At timeout: Screen off", "Saver: Off"));
+#endif
 #if !HAS_EINK
     lv_obj_t *br = addItem(list, grp, LV_SYMBOL_EYE_OPEN, "", [](lv_event_t *e) {
         openSlider((lv_obj_t *)lv_event_get_target(e), kBrightnessSlider);
@@ -3355,7 +3563,9 @@ void openSettings() {
         openSlider((lv_obj_t *)lv_event_get_target(e), kMonAgeSlider);
     });
     setMonAgeItemLabel(ma);
+#if !PLATY_LINUX
     addItem(list, grp, LV_SYMBOL_DOWNLOAD, EL("Firmware update", "Update"), [](lv_event_t *) { openOta(); });
+#endif
     addItem(list, grp, LV_SYMBOL_LIST, "About", [](lv_event_t *) { openAbout(); });
     addItem(list, grp, LV_SYMBOL_REFRESH, "Reboot", [](lv_event_t *) { ESP.restart(); });
 #if HAS_TOUCH
@@ -3386,7 +3596,7 @@ String infoText() {
     const WifiStatus w = wifiStatus();
     const BleStatus b = g_ble.status();
     String t = g_config.fullCallsign() + "\n";
-    if (w.staConnected) t += "Wi-Fi: " + w.staSsid + "\nhttp://" + w.staIp + "\n";
+    if (w.staConnected) t += "Wi-Fi: " + w.staSsid + "\nhttp://" + w.staIp + (WEB_PORT != 80 ? ":" + String(WEB_PORT) : String()) + "\n";
     else if (!w.enabled) t += "Wi-Fi: off\n";
     else if (w.staConfigured) t += "Wi-Fi: connecting to " + w.staSsid + "...\n";
     else t += "Wi-Fi: not set up\n";
@@ -3395,6 +3605,12 @@ String infoText() {
         t += loraSummary();
     } else if (g_config.rfLink == RfLink::Off) {
         t += "Radio link: off";
+#if HAS_KISS_HOST
+    } else if (rfLinkIsKissHost(g_config.rfLink)) {
+        const KissHostStatus k = g_kissHost.status();
+        t += String("KISS TNC: ") + kissHostStateName(k.state);
+        if (k.endpoint.length()) t += " (" + k.endpoint + ")";
+#endif
     } else {
         t += String("TNC: ") + bleStateName(b.state);
         if (b.peerName.length()) t += " (" + b.peerName + ")";

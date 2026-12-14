@@ -4,6 +4,7 @@
 #   scripts/build-upload-monitor.sh                  device menu (needs a terminal), then build + upload + monitor
 #   scripts/build-upload-monitor.sh --wio-tracker-l2 [--port /dev/cu.usbmodem101]
 #   scripts/build-upload-monitor.sh -B               build every target, print a pass/fail summary
+#   scripts/build-upload-monitor.sh -Z [--cz-host USER@HOST]   CardputerZero .deb, installed over ssh
 #
 # Options:
 #   -9, --m9               Elecrow ThinkNode M9
@@ -15,6 +16,11 @@
 #   -l, --tlora-pager      LilyGo T-LoRa Pager
 #   -P, --tdeck-pro        LilyGo T-Deck Pro
 #   -T, --tanmatsu         Nicolai Electronics Tanmatsu (tries its two Espressif USB ports: P4 and C6)
+#   -Z, --cardputer-zero   M5Stack CardputerZero: a Linux app, not firmware. Builds the .deb in
+#                          Docker (linux/build.sh --deb) and installs it over ssh with apt; no monitor.
+#                          With -B, builds only (linux/build.sh).
+#   --cz-host USER@HOST    CardputerZero to install on (default $PLATY_CZ_HOST, else mike@basil);
+#                          needs key auth and passwordless sudo
 #   -p, --port PORT        upload/monitor port (default: PlatformIO auto-detect)
 #   -e, --erase            erase flash before uploading (wipes config; M9: one esptool session)
 #   -c, --fullclean        full clean before building
@@ -32,6 +38,10 @@ FULLCLEAN=false
 DEBUG=false
 JUST_BUILD=false
 MONITOR=true
+# The CardputerZero is a Linux app, not a PlatformIO env: built in Docker by
+# linux/build.sh and installed over ssh as a .deb (as camillia-mt does).
+CARDPUTER_ZERO=false
+CZ_HOST="${PLATY_CZ_HOST:-mike@basil}"
 
 # Every firmware [env:NAME] in platformio.ini (host-side 'native' excluded), so
 # a new target is covered by --just-build without touching this script.
@@ -58,7 +68,7 @@ format_duration() {
 	else printf '%dm %02ds' $((t / 60)) $((t % 60)); fi
 }
 
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -71,6 +81,9 @@ while [[ $# -gt 0 ]]; do
 		-l|--tlora-pager)    ENV_NAME="tlora-pager" ;;
 		-P|--tdeck-pro)      ENV_NAME="tdeck-pro" ;;
 		-T|--tanmatsu)       ENV_NAME="tanmatsu" ;;
+		-Z|--cardputer-zero) CARDPUTER_ZERO=true ;;
+		--cz-host)           CZ_HOST="${2:?--cz-host needs a value}"; shift ;;
+		--cz-host=*)         CZ_HOST="${1#--cz-host=}" ;;
 		-p|--port)           PORT="${2:?--port needs a value}"; shift ;;
 		-e|--erase)          ERASE=true ;;
 		-c|--fullclean)      FULLCLEAN=true ;;
@@ -82,6 +95,105 @@ while [[ $# -gt 0 ]]; do
 	esac
 	shift
 done
+
+# CardputerZero: build the .deb in Docker, then install it on the device. With
+# --just-build, build only. Docker is started if needed and closed again
+# afterwards if this script started it and nothing else is running in it. The
+# subshell keeps the cleanup traps local.
+run_cardputer_zero() (
+	started_docker=false
+	stop_cz_docker() {
+		[[ "$started_docker" == true ]] || return 0
+		started_docker=false
+		local containers
+		if ! containers="$(docker ps -q)"; then
+			echo "[CZ] Could not check running containers; leaving Docker open." >&2
+			return 1
+		fi
+		if [[ -n "$containers" ]]; then
+			echo "[CZ] Other containers are running; leaving Docker open."
+			return 0
+		fi
+		echo "[CZ] Closing Docker..."
+		if ! osascript -e 'tell application "Docker" to quit'; then
+			echo "[CZ] Could not close Docker." >&2
+			return 1
+		fi
+	}
+	trap 'status=$?; trap - EXIT; stop_cz_docker || status=1; exit "$status"' EXIT
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	if ! docker info >/dev/null 2>&1; then
+		if [[ "$(uname)" == Darwin ]]; then
+			if ! docker_running="$(osascript -e 'application "Docker" is running')"; then
+				echo "[CZ] Could not determine whether Docker is already open." >&2
+				exit 1
+			fi
+			if [[ "$docker_running" == false ]]; then
+				echo "[CZ] Starting Docker..."
+				open -a Docker
+				started_docker=true
+			else
+				echo "[CZ] Waiting for Docker..."
+			fi
+			for _ in $(seq 1 60); do
+				docker info >/dev/null 2>&1 && break
+				sleep 2
+			done
+		fi
+		if ! docker info >/dev/null 2>&1; then
+			echo "[CZ] Docker is not running; linux/build.sh needs it." >&2
+			exit 1
+		fi
+	fi
+
+	start=$(date +%s)
+	if $FULLCLEAN; then
+		echo "[CZ] Full clean (linux/build)..."
+		rm -rf linux/build
+	fi
+	if $JUST_BUILD; then
+		echo "[CZ] Build (CardputerZero apps)..."
+		linux/build.sh
+		stop_cz_docker
+		echo "[CZ] Built in $(format_duration $(( $(date +%s) - start )))"
+		exit 0
+	fi
+
+	echo "[CZ] Build and package (CardputerZero .deb)..."
+	linux/build.sh --deb
+	stop_cz_docker
+	deb="$(ls -t linux/build/platy-aprs-cardputer-zero-*_arm64.deb 2>/dev/null | head -1)"
+	if [[ -z "$deb" ]]; then
+		echo "[CZ] No .deb produced in linux/build/." >&2
+		exit 1
+	fi
+	remote="/tmp/$(basename "$deb")"
+	echo "[CZ] Installing $(basename "$deb") on $CZ_HOST..."
+	# On a terminal, show scp's transfer bar and apt's install bar (which needs
+	# a tty on the far end, hence ssh -t). Piped or in CI, stay quiet.
+	if [[ -t 1 ]]; then
+		scp "$deb" "$CZ_HOST:$remote"
+		ssh -t "$CZ_HOST" "sudo apt-get install -y --reinstall -o Dpkg::Progress-Fancy=1 '$remote' && rm -f '$remote'"
+	else
+		scp -q "$deb" "$CZ_HOST:$remote"
+		ssh "$CZ_HOST" "sudo apt-get install -y --reinstall '$remote' >/dev/null && rm -f '$remote'"
+	fi
+	echo "[CZ] Installed on $CZ_HOST in $(format_duration $(( $(date +%s) - start )))"
+)
+
+check_cz_options() {
+	if $ERASE || [[ -n "$PORT" ]] || $DEBUG || [[ -n "$ENV_NAME" ]]; then
+		echo "--erase, --port, --debug and device flags are for the ESP32 targets; they do not apply to --cardputer-zero." >&2
+		exit 1
+	fi
+}
+
+if $CARDPUTER_ZERO; then
+	check_cz_options
+	run_cardputer_zero
+	exit
+fi
 
 if $DEBUG; then
 	export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS:-} -DPLATY_SERIAL_KEYS"
@@ -125,10 +237,17 @@ if [[ -z "$ENV_NAME" ]]; then
 	for i in "${!mapfile_envs[@]}"; do
 		printf '  %d) %s\n' $((i + 1)) "$(env_label "${mapfile_envs[$i]}")"
 	done
+	cz_choice=$(( ${#mapfile_envs[@]} + 1 ))
+	printf '  %d) %s\n' "$cz_choice" "M5Stack CardputerZero (Linux app, installs over ssh to $CZ_HOST)"
 	read -rp "> " choice
-	if ! [[ "$choice" =~ ^[0-9]+$ ]] || (( choice < 1 || choice > ${#mapfile_envs[@]} )); then
+	if ! [[ "$choice" =~ ^[0-9]+$ ]] || (( choice < 1 || choice > cz_choice )); then
 		echo "Invalid choice" >&2
 		exit 1
+	fi
+	if (( choice == cz_choice )); then
+		check_cz_options
+		run_cardputer_zero
+		exit
 	fi
 	ENV_NAME="${mapfile_envs[$((choice - 1))]}"
 	fi

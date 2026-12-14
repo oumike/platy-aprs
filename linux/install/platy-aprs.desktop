@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Platy APRS
+Comment=APRS messaging, stations and map over LoRa, a KISS TNC or APRS-IS
+Exec=/usr/share/APPLaunch/bin/platy-aprs-launch
+Icon=@ICON@
+Terminal=false

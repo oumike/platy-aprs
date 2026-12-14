@@ -73,6 +73,26 @@ const int kMonitorAgeCount = sizeof(kMonitorAgeSecs) / sizeof(kMonitorAgeSecs[0]
 static const char *kPath = "/config.json";
 static const char *kTmpPath = "/config.json.tmp";
 
+const char *rfLinkKey(RfLink l) {
+    switch (l) {
+        case RfLink::Lora: return "lora";
+        case RfLink::Off: return "off";
+        case RfLink::KissTcp: return "kissTcp";
+        case RfLink::KissSerial: return "kissSerial";
+        default: return "ble";
+    }
+}
+
+const char *rfLinkLabel(RfLink l) {
+    switch (l) {
+        case RfLink::Lora: return "LoRa radio";
+        case RfLink::Off: return "Off";
+        case RfLink::KissTcp: return "KISS TCP";
+        case RfLink::KissSerial: return "KISS serial";
+        default: return "BLE TNC";
+    }
+}
+
 String AppConfig::fullCallsign() const {
     String s = callsign;
     s.toUpperCase();
@@ -138,7 +158,7 @@ void configToJson(const AppConfig &c, JsonObject o) {
 
     o["digi"]["enabled"] = c.digiEnabled;
 
-    o["rfLink"] = c.rfLink == RfLink::Lora ? "lora" : c.rfLink == RfLink::Off ? "off" : "ble";
+    o["rfLink"] = rfLinkKey(c.rfLink);
     JsonObject lr = o["lora"].to<JsonObject>();
     lr["freqMhz"] = c.loraFreqMhz;
     lr["sf"] = c.loraSf;
@@ -154,6 +174,12 @@ void configToJson(const AppConfig &c, JsonObject o) {
     t["writeUuid"] = c.tncWriteUuid;
     t["notifyUuid"] = c.tncNotifyUuid;
     t["autoConnect"] = c.tncAutoConnect;
+
+    JsonObject kh = o["kiss"].to<JsonObject>();
+    kh["host"] = c.kissHost;
+    kh["port"] = c.kissPort;
+    kh["device"] = c.kissDevice;
+    kh["baud"] = c.kissBaud;
 
     JsonObject w = o["wifi"].to<JsonObject>();
     w["enabled"] = c.wifiEnabled;
@@ -283,8 +309,14 @@ String configFromJson(AppConfig &c, JsonObjectConst o) {
 
     if (o["rfLink"].is<const char *>()) {
         const char *rl = o["rfLink"].as<const char *>();
-        c.rfLink = strcmp(rl, "lora") == 0 ? RfLink::Lora : strcmp(rl, "off") == 0 ? RfLink::Off : RfLink::Ble;
+        c.rfLink = strcmp(rl, "lora") == 0         ? RfLink::Lora
+                   : strcmp(rl, "off") == 0        ? RfLink::Off
+                   : strcmp(rl, "kissTcp") == 0    ? RfLink::KissTcp
+                   : strcmp(rl, "kissSerial") == 0 ? RfLink::KissSerial
+                                                   : RfLink::Ble;
         if (!HAS_BLE && c.rfLink == RfLink::Ble) c.rfLink = RfLink::Lora;
+        if (!HAS_KISS_HOST && (c.rfLink == RfLink::KissTcp || c.rfLink == RfLink::KissSerial))
+            c.rfLink = HAS_BLE ? RfLink::Ble : RfLink::Lora;
     }
     JsonObjectConst lr = o["lora"];
     if (lr) {
@@ -304,6 +336,16 @@ String configFromJson(AppConfig &c, JsonObjectConst o) {
         takeStr(t, "writeUuid", c.tncWriteUuid);
         takeStr(t, "notifyUuid", c.tncNotifyUuid);
         take(t, "autoConnect", c.tncAutoConnect);
+    }
+    JsonObjectConst kh = o["kiss"];
+    if (kh) {
+        takeStr(kh, "host", c.kissHost);
+        takeNum(kh, "port", c.kissPort);
+        takeStr(kh, "device", c.kissDevice);
+        takeNum(kh, "baud", c.kissBaud);
+        c.kissHost.trim();
+        c.kissDevice.trim();
+        if (c.kissPort == 0) c.kissPort = 8001;
     }
     JsonObjectConst w = o["wifi"];
     if (w) {
@@ -417,6 +459,9 @@ String configValidate(const AppConfig &c) {
         return "LoRa bandwidth must be 62.5, 125, 250 or 500 kHz";
     if (c.loraCr < 5 || c.loraCr > 8) return "LoRa coding rate must be 5-8 (4/5-4/8)";
     if (c.loraPowerDbm < -9 || c.loraPowerDbm > 22) return "LoRa power must be -9 to 22 dBm";
+    if (c.rfLink == RfLink::KissTcp && c.kissHost.isEmpty()) return "KISS TCP needs a host";
+    if (c.rfLink == RfLink::KissSerial && !c.kissDevice.startsWith("/dev/"))
+        return "KISS serial device must be a /dev path";
     if (c.wifiSsid.length() > 32) return "Wi-Fi SSID too long";
     if (c.wifiPassword.length() > 0 && c.wifiPassword.length() < 8) return "Wi-Fi password must be at least 8 characters";
 #ifndef DEVICE_TDECK_PRO
@@ -432,11 +477,19 @@ void configResetToDefaults() { g_config = AppConfig(); }
 static bool s_fresh = false;
 bool configIsFresh() { return s_fresh; }
 
-// Loads one stored copy into g_config; false if it is absent or unreadable.
-static bool loadFile(const char *path) {
+static bool storedFileExists(const char *path) {
+#if PLATY_LINUX
+    return LittleFS.exists(path);   // the shim keeps files in the data directory
+#else
     // stat() rather than LittleFS.exists(), which logs an error when the file is absent.
     struct stat st;
-    if (stat((String("/littlefs") + path).c_str(), &st) != 0) return false;
+    return stat((String("/littlefs") + path).c_str(), &st) == 0;
+#endif
+}
+
+// Loads one stored copy into g_config; false if it is absent or unreadable.
+static bool loadFile(const char *path) {
+    if (!storedFileExists(path)) return false;
     File f = LittleFS.open(path, "r");
     if (!f) return false;
     JsonDocument doc;
@@ -457,8 +510,7 @@ bool configBegin() {
         Serial.println("[config] LittleFS mount failed; using defaults");
         return false;
     }
-    struct stat st;
-    const bool any = stat("/littlefs/config.json", &st) == 0 || stat("/littlefs/config.json.tmp", &st) == 0;
+    const bool any = storedFileExists(kPath) || storedFileExists(kTmpPath);
     if (!any) {
         Serial.println("[config] no config yet; using defaults");
         s_fresh = true;

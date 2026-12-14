@@ -14,9 +14,15 @@
 #include "ble_kiss.h"
 #include "config/config.h"
 #include "hal/board_pins.h"
+#if HAS_KISS_HOST
+#include "kiss_host.h"
+#endif
 #include "services/data_store.h"
 #if LORA_CHIP_TANMATSU
 #include "hal/tanmatsu_lora.h"
+#elif defined(DEVICE_CARDPUTER_ZERO)
+#include "linux_board.h"
+#include "linux_hal.h"
 #endif
 
 LoraAprsTransport g_lora;
@@ -122,6 +128,19 @@ bool startRadio() {
     if (!s_radio) {
 #if LORA_CHIP_TANMATSU
         s_radio = new Radio();
+#elif defined(DEVICE_CARDPUTER_ZERO)
+        // The Cap's 5 V rail and its RF switch (an I2C expander) come first;
+        // SPI and CS belong to spidev, the control lines to the gpiochip.
+        if (!linuxCapPowerOn() || !linuxCapArmRfSwitch()) {
+            fail("Cap LoRa power-up failed", -1);
+            return false;
+        }
+        static LinuxHal *hal = new LinuxHal(LINUX_LORA_SPI_DEV, LINUX_GPIO_CHIP);
+        if (!hal->claimRadioLines(PIN_LORA_RST, PIN_LORA_DIO1, PIN_LORA_BUSY)) {
+            fail("radio GPIO busy (another LoRa app running?)", -1);
+            return false;
+        }
+        s_radio = new Radio(new Module(hal, RADIOLIB_NC, PIN_LORA_DIO1, PIN_LORA_RST, PIN_LORA_BUSY));
 #else
         SPI.begin(PIN_LORA_SCK, PIN_LORA_MISO, PIN_LORA_MOSI);
         // Casts: on the CrowPanel CS is GPIO0, and a literal 0 also matches the
@@ -330,6 +349,9 @@ const char *loraStateName(LoraState s) {
 
 PacketTransport &rfLink() {
     if (g_config.rfLink == RfLink::Lora) return g_lora;
+#if HAS_KISS_HOST
+    if (rfLinkIsKissHost(g_config.rfLink)) return g_kissHost;
+#endif
     return g_ble;
 }
 

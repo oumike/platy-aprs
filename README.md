@@ -32,12 +32,15 @@ configured from the device or a built-in web page.
 | LilyGo T-LoRa Pager | SX1262 | Keyboard, scroll wheel | `tlora-pager` |
 | LilyGo T-Deck Pro (e-paper) | SX1262 | Keyboard, touch | `tdeck-pro` |
 | Nicolai Electronics Tanmatsu | SX1262 (via the ESP32-C6) | Keyboard | `tanmatsu` |
+| M5Stack CardputerZero (Linux) | SX1262 (Cap LoRa-1262) | Keyboard; GTK desktop app | `linux/build.sh` |
 
 The CrowPanels aside, all have GPS; on the 3.5 it is an optional module on its UART connector, and the 5.0 has
 none. Neither CrowPanel has a battery. The Mesh Deck and CrowPanel 5.0 have no usable SD card, so they keep no map
 tile cache, packet log or SD backups. The T-Deck Plus and Mesh Deck builds are newer and less tested than the
 others, and the CrowPanel, T-LoRa Pager, T-Deck Pro and Tanmatsu builds have not been tested on hardware yet.
 The Tanmatsu (ESP32-P4) has no Bluetooth, so it uses its LoRa radio rather than a TNC, and no GPS.
+The CardputerZero runs Platy APRS as a Linux app (a `.deb`) with an LCD app and a GTK desktop app: see
+[docs/CARDPUTER_ZERO.md](docs/CARDPUTER_ZERO.md).
 
 ## Install
 
@@ -73,6 +76,7 @@ You need [PlatformIO](https://platformio.org/install/cli).
 scripts/build-upload-monitor.sh            # pick a board, build, flash, open the serial monitor
 scripts/build-upload-monitor.sh -m -p /dev/cu.wchusbserial10   # a given board and port (-9 M9, -w Wio, -t T-Deck Plus, -m Mesh Deck, -3 CrowPanel 3.5, -5 CrowPanel 5.0, -l Pager, -P T-Deck Pro, -T Tanmatsu)
 scripts/build-upload-monitor.sh -B         # build every board and print a summary
+scripts/build-upload-monitor.sh -Z         # CardputerZero .deb (Docker), installed over ssh
 pio test -e native                         # unit tests on the host
 ```
 

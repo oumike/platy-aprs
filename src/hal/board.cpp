@@ -38,6 +38,20 @@ static bool adsReadMv(uint32_t &mv) {
 }
 #endif
 
+#if defined(DEVICE_CARDPUTER_ZERO)
+// The bq27220 fuel gauge, as the kernel's power-supply class exposes it.
+static long czBattRead(const char *attr) {
+    char path[96];
+    snprintf(path, sizeof(path), LINUX_BATTERY "/%s", attr);
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    long v = -1;
+    if (fscanf(f, "%ld", &v) != 1) v = -1;
+    fclose(f);
+    return v;
+}
+#endif
+
 void boardBegin() {
 #if defined(DEVICE_M9)
     // Every device on the shared SPI bus must be deselected before the panel
@@ -151,6 +165,11 @@ uint16_t boardBatteryMilliVolts() {
     if (const uint16_t mv = tanmatsuCoprocBatteryMv())
         s_battMv = s_battMv == 0 ? mv : (uint16_t)((s_battMv * 3 + mv) / 4);
     return s_battMv;
+#elif defined(DEVICE_CARDPUTER_ZERO)
+    if (s_battMv != 0 && now - s_battLastMs < 5000) return s_battMv;
+    s_battLastMs = now;
+    if (const long uv = czBattRead("voltage_now"); uv > 0) s_battMv = (uint16_t)(uv / 1000);
+    return s_battMv;
 #else
     if (s_battMv != 0 && now - s_battLastMs < 5000) return s_battMv;
     s_battLastMs = now;
@@ -213,6 +232,15 @@ int boardBatteryPercent() {
     if (mv >= 4150) return 100;
     if (mv <= 3300) return 0;
     return (int)((mv - 3300) * 100 / (4150 - 3300));
+#elif defined(DEVICE_CARDPUTER_ZERO)
+    static int pct = -1;
+    static uint32_t lastMs = 0;
+    if (lastMs == 0 || millis() - lastMs >= 5000) {
+        lastMs = millis() | 1;
+        const long p = czBattRead("capacity");
+        pct = p >= 0 && p <= 100 ? (int)p : -1;
+    }
+    return pct;
 #else
     const uint16_t mv = boardBatteryMilliVolts();
     if (mv == 0) return -1;

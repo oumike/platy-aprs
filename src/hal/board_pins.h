@@ -3,7 +3,7 @@
 // capability flags: BOARD_NAME, HAS_TOUCH, HAS_KEYBOARD, HAS_BUZZER (piezo),
 // LORA_CHIP_LR1110 / LORA_CHIP_SX1262 / LORA_CHIP_TANMATSU, SD_USE_MMC, and optionally
 // HAS_SD_CARD, HAS_BATTERY and HAS_WAKE_BUTTON (default 1), SD_USE_SOFT_SPI,
-// HAS_I2S_AUDIO, HAS_ES8311, HAS_ES8156, HAS_BLE (default 1), HAS_NOTIFY_LED, HAS_KB_BLINK, HAS_ROTATION and HAS_EINK (default 0).
+// HAS_I2S_AUDIO, HAS_ES8311, HAS_ES8156, HAS_BLE (default 1), HAS_KISS_HOST and PLATY_LINUX (Linux builds), HAS_SCREENSAVER (default 1), HAS_NOTIFY_LED, HAS_KB_BLINK, HAS_ROTATION and HAS_EINK (default 0).
 #if defined(DEVICE_M9)
 #include "pins_m9.h"
 #elif defined(DEVICE_WIO_TRACKER_L2)
@@ -22,8 +22,10 @@
 #include "pins_tdeck_pro.h"
 #elif defined(DEVICE_TANMATSU)
 #include "pins_tanmatsu.h"
+#elif defined(DEVICE_CARDPUTER_ZERO)
+#include "pins_cardputer_zero.h"
 #else
-#error "No board selected: define DEVICE_M9, DEVICE_WIO_TRACKER_L2, DEVICE_TDECK, DEVICE_MESH_DECK, DEVICE_CROWPANEL_35, DEVICE_CROWPANEL_50, DEVICE_TLORA_PAGER, DEVICE_TDECK_PRO or DEVICE_TANMATSU"
+#error "No board selected: define DEVICE_M9, DEVICE_WIO_TRACKER_L2, DEVICE_TDECK, DEVICE_MESH_DECK, DEVICE_CROWPANEL_35, DEVICE_CROWPANEL_50, DEVICE_TLORA_PAGER, DEVICE_TDECK_PRO, DEVICE_TANMATSU or DEVICE_CARDPUTER_ZERO"
 #endif
 #ifndef HAS_SD_CARD
 #define HAS_SD_CARD 1
@@ -60,6 +62,18 @@
 #endif
 #ifndef HAS_BLE
 #define HAS_BLE 1        // Bluetooth KISS TNC link
+#endif
+#ifndef HAS_KISS_HOST
+#define HAS_KISS_HOST 0  // KISS over TCP / a serial port (Linux builds)
+#endif
+#ifndef HAS_SCREENSAVER
+#define HAS_SCREENSAVER 1   // at the timeout the screen can show the screensaver
+#endif
+#ifndef PLATY_LINUX
+#define PLATY_LINUX 0
+#endif
+#ifndef WEB_PORT
+#define WEB_PORT 80   // web config
 #endif
 #ifndef LORA_CHIP_TANMATSU
 #define LORA_CHIP_TANMATSU 0

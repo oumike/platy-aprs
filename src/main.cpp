@@ -15,6 +15,9 @@
 #include "services/sd_log.h"
 #include "transport/ble_kiss.h"
 #include "transport/lora_aprs.h"
+#if HAS_KISS_HOST
+#include "transport/kiss_host.h"
+#endif
 #include "net/aprs_is.h"
 #include "net/web_server.h"
 #include "net/wifi_manager.h"
@@ -49,6 +52,9 @@ void setup() {
     aprsIsBegin();
     g_ble.begin();
     g_lora.begin();
+#if HAS_KISS_HOST
+    g_kissHost.begin();
+#endif
     alertPlay(Alert::Boot);
 }
 

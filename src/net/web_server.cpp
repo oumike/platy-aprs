@@ -19,6 +19,9 @@
 #include "services/sd_log.h"
 #include "transport/ble_kiss.h"
 #include "transport/lora_aprs.h"
+#if HAS_KISS_HOST
+#include "transport/kiss_host.h"
+#endif
 #include "util/geo.h"
 #include "aprs/gating.h"
 #include "net/wifi_manager.h"
@@ -30,7 +33,9 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <errno.h>
+#if !PLATY_LINUX
 #include <lwip/sockets.h>
+#endif
 #include <string.h>
 
 namespace {
@@ -45,6 +50,11 @@ namespace {
 //   kept trickling. Here a request is parsed only once its header is in, and
 //   anything that doesn't start like HTTP (a TLS hello, a probe) is dropped
 //   unread.
+#if PLATY_LINUX
+// The Linux WebServer (linux/app/web_server_linux.cpp) already parses only
+// complete requests and bounds its writes.
+using PlatyWebServer = WebServer;
+#else
 class PlatyWebServer : public WebServer {
 public:
     using WebServer::WebServer;
@@ -121,7 +131,9 @@ private:
     }
 };
 
-PlatyWebServer s_server(80);
+#endif  // PLATY_LINUX
+
+PlatyWebServer s_server(WEB_PORT);
 bool s_pendingWifiApply = false;
 uint32_t s_rebootAtMs = 0;
 bool s_factoryReset = false;
@@ -178,6 +190,9 @@ void handleGetConfig() {
     caps["kbBlink"] = notifyKbBlinkPresent();
     caps["orientation"] = displayCanRotate();
     caps["ble"] = (bool)HAS_BLE;
+    caps["kissHost"] = (bool)HAS_KISS_HOST;
+    caps["saver"] = (bool)HAS_SCREENSAVER;
+    caps["ota"] = !PLATY_LINUX;   // the CardputerZero updates through its app store
 #if HAS_EINK
     caps["theme"] = false;   // e-paper: always the light monochrome theme
     caps["brightness"] = false;   // frontlight stays off
@@ -228,6 +243,11 @@ void handlePostConfig() {
     if (wifiChanged) s_pendingWifiApply = true;
     if (tncChanged) g_ble.reconfigure();
     if (loraChanged) g_lora.reconfigure();
+#if HAS_KISS_HOST
+    if (next.rfLink != g_config.rfLink || next.kissHost != g_config.kissHost || next.kissPort != g_config.kissPort ||
+        next.kissDevice != g_config.kissDevice || next.kissBaud != g_config.kissBaud)
+        g_kissHost.reconfigure();
+#endif
     JsonDocument doc;
     doc["ok"] = true;
     doc["wifiChanged"] = wifiChanged;
@@ -291,6 +311,19 @@ void handleStatus() {
         }
         lo["lastError"] = l.lastError;
     }
+#if HAS_KISS_HOST
+    {
+        const KissHostStatus k = g_kissHost.status();
+        JsonObject kj = doc["kiss"].to<JsonObject>();
+        kj["state"] = kissHostStateName(k.state);
+        kj["connected"] = k.state == KissHostState::Connected;
+        kj["endpoint"] = k.endpoint;
+        kj["lastError"] = k.lastError;
+        kj["rxFrames"] = k.rxFrames;
+        kj["txFrames"] = k.txFrames;
+        kj["retryInS"] = k.nextAttemptInS;
+    }
+#endif
     JsonObject sd = doc["sd"].to<JsonObject>();
     sd["slot"] = sdHasSlot();
     sd["mounted"] = sdMounted();
@@ -929,7 +962,7 @@ void webBegin() {
     s_server.on("/api/factory-reset", HTTP_POST, handleFactoryReset);
     s_server.onNotFound(handleNotFound);
     s_server.begin();
-    Serial.println("[web] server listening on :80");
+    Serial.printf("[web] server listening on :%d\n", (int)WEB_PORT);
 }
 
 void webLoop() {

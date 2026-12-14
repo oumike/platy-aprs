@@ -17,6 +17,8 @@
 #include "tdeck_pro_io.h"
 #elif defined(DEVICE_TANMATSU)
 #include "tanmatsu_coproc.h"
+#elif defined(DEVICE_CARDPUTER_ZERO)
+#include "czero_keys.h"
 #endif
 
 namespace {
@@ -502,6 +504,8 @@ void hwBegin() {
     s_present = tanmatsuCoprocReadKeys(s_tmPrev);
     Serial.printf("[kb] Tanmatsu keyboard %s\n", s_present ? "found" : "not answering; will retry");
     pinMode(PIN_BOOT_BTN, INPUT_PULLUP);
+#elif defined(DEVICE_CARDPUTER_ZERO)
+    s_present = czeroKeysBegin();
 #endif
 }
 
@@ -761,6 +765,15 @@ void hwPoll(uint32_t now) {
         s_tmRepeatAtMs = now + kTmRepeatMs;
     }
     memcpy(s_tmPrev, m, sizeof(m));
+#elif defined(DEVICE_CARDPUTER_ZERO)
+    // The kernel decodes the matrix, layers and autorepeat (linux/app/keys_linux.cpp).
+    (void)now;
+    while (const uint8_t k = czeroReadKey()) {
+#ifdef PLATY_SERIAL_KEYS
+        Serial.printf("[kb] key 0x%02X\n", k);
+#endif
+        input(k);
+    }
 #else
     (void)now;
 #endif

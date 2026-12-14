@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Launcher entry for Platy APRS. Runs the app and keeps the last run's log
+# next to its data, for bug reports. --desktop runs the desktop app,
+# platy-aprs-gtk, instead (the desktop menu entry).
+dir="${PLATY_HOME:-$HOME/.config/platy-aprs}"
+mkdir -p "$dir"
+app=platy-aprs
+[ "${1:-}" = --desktop ] && app=platy-aprs-gtk
+/usr/share/APPLaunch/bin/$app >"$dir/app.log" 2>&1
+echo "exit=$?" >>"$dir/app.log"

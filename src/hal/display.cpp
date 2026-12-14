@@ -19,6 +19,10 @@
 #include <lgfx/v1/platforms/esp32p4/Bus_DSI.hpp>
 #include <lgfx/v1/platforms/esp32p4/Panel_DSI.hpp>
 #include "tanmatsu_coproc.h"
+#elif defined(DEVICE_CARDPUTER_ZERO)
+#include <lgfx/v1/platforms/framebuffer/Panel_fb.hpp>
+#include <dirent.h>
+#include <unistd.h>
 #endif
 #include <lvgl.h>
 
@@ -639,6 +643,99 @@ private:
     Light_TanmatsuCoproc _light;
 };
 
+#elif defined(DEVICE_CARDPUTER_ZERO)
+// The kernel drives the ST7789 (panel-mipi-dbi) as a 320x170 RGB565
+// framebuffer; the backlight is its backlight class device. From camillia-mt
+// (hal/cardputer_zero_display.h).
+
+class Light_LinuxBacklight : public lgfx::ILight {
+public:
+    bool init(uint8_t brightness) override {
+        DIR *d = opendir("/sys/class/backlight");
+        if (!d) return false;
+        while (struct dirent *e = readdir(d)) {
+            if (e->d_name[0] == '.') continue;
+            snprintf(_path, sizeof(_path), "/sys/class/backlight/%s/brightness", e->d_name);
+            char maxPath[300];
+            snprintf(maxPath, sizeof(maxPath), "/sys/class/backlight/%s/max_brightness", e->d_name);
+            if (FILE *f = fopen(maxPath, "r")) {
+                if (fscanf(f, "%d", &_max) != 1) _max = 0;
+                fclose(f);
+            }
+            break;
+        }
+        closedir(d);
+        if (_max <= 0) {
+            _path[0] = '\0';
+            return false;
+        }
+        setBrightness(brightness);
+        return true;
+    }
+    void setBrightness(uint8_t brightness) override {
+        if (!_path[0]) return;
+        // Never fully dark from a non-zero level on a backlight with few steps.
+        const int v = (brightness * _max + 254) / 255;
+        if (FILE *f = fopen(_path, "w")) {
+            fprintf(f, "%d\n", v);
+            fclose(f);
+        }
+    }
+
+private:
+    char _path[280] = {0};
+    int _max = 0;
+};
+
+// Panel_fb (LovyanGFX 1.2.x) gets RGB565 wrong both ways; run it as
+// rgb565_nonswapped, the framebuffer's own format, and store fills as they are.
+class Panel_CzeroFb : public lgfx::Panel_fb {
+public:
+    lgfx::color_depth_t setColorDepth(lgfx::color_depth_t) override {
+        _write_depth = _read_depth = lgfx::color_depth_t::rgb565_nonswapped;
+        _write_bits = _read_bits = 16;
+        return _write_depth;
+    }
+    void drawPixelPreclipped(uint_fast16_t x, uint_fast16_t y, uint32_t rawcolor) override {
+        writeFillRectPreclipped(x, y, 1, 1, rawcolor);
+    }
+    void writeFillRectPreclipped(uint_fast16_t x, uint_fast16_t y, uint_fast16_t w, uint_fast16_t h,
+                                 uint32_t rawcolor) override {
+        if (!_fbp) return;
+        const uint_fast8_t r = _internal_rotation;
+        if (r) {
+            if ((1u << r) & 0b10010110) y = _height - (y + h);
+            if (r & 2) x = _width - (x + w);
+            if (r & 1) {
+                std::swap(x, y);
+                std::swap(w, h);
+            }
+        }
+        const uint16_t c = (uint16_t)rawcolor;
+        const size_t stride = _fix_info.line_length;
+        for (uint_fast16_t row = 0; row < h; ++row) {
+            uint16_t *p = (uint16_t *)(_fbp + (y + row) * stride) + x;
+            for (uint_fast16_t col = 0; col < w; ++col) p[col] = c;
+        }
+    }
+};
+
+class LGFX_Board : public lgfx::LGFX_Device {
+    Panel_CzeroFb _fb;
+    Light_LinuxBacklight _light;
+
+public:
+    LGFX_Board() {
+        auto cfg = _fb.config();
+        cfg.panel_width = cfg.memory_width = TFT_PANEL_W;
+        cfg.panel_height = cfg.memory_height = TFT_PANEL_H;
+        _fb.config(cfg);
+        _fb.setDeviceName(access(LINUX_FB_DEVICE, F_OK) == 0 ? LINUX_FB_DEVICE : "/dev/fb0");
+        _fb.setLight(&_light);
+        setPanel(&_fb);
+    }
+};
+
 #else  // ST7789 (ST7796 on the Pager) on a shared SPI bus with PWM backlight (M9, T-Deck, Pager)
 
 class LGFX_Board : public lgfx::LGFX_Device {
@@ -742,8 +839,8 @@ constexpr int kBufLines = 30;
 void flushCb(lv_display_t *disp, const lv_area_t *area, uint8_t *px) {
     const int32_t w = lv_area_get_width(area);
     const int32_t h = lv_area_get_height(area);
-#if defined(DEVICE_TANMATSU)
-    // DSI panels draw into a framebuffer: pushImage applies the rotation there.
+#if defined(DEVICE_TANMATSU) || defined(DEVICE_CARDPUTER_ZERO)
+    // DSI panels and the kernel framebuffer: pushImage applies the rotation there.
     lcd.pushImage(area->x1, area->y1, w, h, reinterpret_cast<const lgfx::rgb565_t *>(px));
 #else
     lcd.startWrite();

@@ -87,8 +87,14 @@ td,th{padding:5px 4px;border-bottom:1px solid #2a313b;text-align:left;vertical-a
 </div></section>
 
 <section data-tab="Radio"><div class="card">
-<label>RF link</label><select data-k="rfLink" onchange="rfl()"><option value="ble">Bluetooth KISS TNC (radio)</option><option value="lora">Built-in LoRa radio (LoRa APRS)</option><option value="off">Off</option></select>
+<label>RF link</label><select data-k="rfLink" onchange="rfl()"><option value="ble">Bluetooth KISS TNC (radio)</option><option value="lora">Built-in LoRa radio (LoRa APRS)</option><option value="kissTcp" class="kh">KISS TNC over TCP (Direwolf)</option><option value="kissSerial" class="kh">KISS TNC on a serial port</option><option value="off">Off</option></select>
 <small>One at a time. Save to switch.</small>
+</div><div class="card" id="kissc">
+<div id="kst">…</div>
+<div id="kisst"><div class="row"><div><label>Host</label><input data-k="kiss.host"></div><div><label>Port</label><input data-k="kiss.port" data-t="num" type="number" min="1" max="65535"></div></div>
+<small>Direwolf's KISS port is 8001 (KISSPORT in direwolf.conf).</small></div>
+<div id="kisss"><div class="row"><div><label>Serial device</label><input data-k="kiss.device"></div><div><label>Baud</label><select data-k="kiss.baud" data-t="num"><option>1200</option><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select></div></div>
+<small>A USB TNC is usually /dev/ttyUSB0 or /dev/ttyACM0; the user needs the dialout group.</small></div>
 </div><div class="card" id="lorac">
 <div id="lst">…</div>
 <label>Frequency (MHz)</label><input data-k="lora.freqMhz" data-t="num" type="number" step="0.001">
@@ -146,11 +152,11 @@ td,th{padding:5px 4px;border-bottom:1px solid #2a313b;text-align:left;vertical-a
 <div class="lto"><label>Stop blinking after</label><select data-k="device.ledTimeoutSecs" data-t="num"><option value="5">5 s</option><option value="10">10 s</option><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="0">Never</option></select></div>
 <div class="bri"><label>Brightness <span id="brv"></span></label><input data-k="device.brightness" data-t="num" type="range" min="10" max="255" id="bri"></div>
 <label>Screen timeout</label><select data-k="device.screenOnSecs" data-t="num"><option value="15">15 sec</option><option value="30">30 sec</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="1800">30 min</option><option value="3600">60 min</option><option value="0">Never</option></select>
-<label>At the timeout</label><select data-k="device.screenSaver" data-t="bool"><option value="true">Screensaver</option><option value="false">Screen off</option></select>
+<div class="svr"><label>At the timeout</label><select data-k="device.screenSaver" data-t="bool"><option value="true">Screensaver</option><option value="false">Screen off</option></select></div>
 <label>Timezone (POSIX TZ)</label><input data-k="device.timezone">
 <label>Admin password, username "admin" <small id="apw"></small></label><input type="password" id="apass" autocomplete="new-password">
 <div class="chk"><input type="checkbox" id="aclr">Remove admin password</div>
-</div><div class="card"><b>Firmware update</b>
+</div><div class="card otac"><b>Firmware update</b>
 <div id="ota">…</div>
 <div class="chk"><input type="checkbox" data-k="device.otaAutoInstall" data-t="bool">Install updates automatically</div>
 <button class="btn sec" onclick="otaGo('check')">Check for updates</button>
@@ -236,10 +242,10 @@ $('#mas').addEventListener('input',()=>{const v=MA[$('#mas').value];$('#ma').val
 addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
 async function load(){cfg=await (await fetch('/api/config')).json();
 $$('[data-k]').forEach(e=>{const v=get(cfg,e.dataset.k);if(e.type=='checkbox')e.checked=!!v;else e.value=v??''});
-if(cfg.caps.ble===false){const o=$('[data-k="rfLink"] option[value="ble"]');if(o)o.remove()}brv();maLoad();accLoad();$$('.snd').forEach(e=>e.style.display=cfg.caps.sound?'':'none');$$('.vol').forEach(e=>e.style.display=cfg.caps.volume?'':'none');$$('.led').forEach(e=>e.style.display=cfg.caps.led?'':'none');$$('.ori').forEach(e=>e.style.display=cfg.caps.orientation?'':'none');$$('.thm').forEach(e=>e.style.display=cfg.caps.theme===false?'none':'');$$('.bri').forEach(e=>e.style.display=cfg.caps.brightness===false?'none':'');$$('.kbb').forEach(e=>e.style.display=cfg.caps.kbBlink?'':'none');$$('.lto').forEach(e=>e.style.display=cfg.caps.led||cfg.caps.kbBlink?'':'none');
+if(cfg.caps.ble===false){const o=$('[data-k="rfLink"] option[value="ble"]');if(o)o.remove()}if(!cfg.caps.kissHost)$$('.kh').forEach(o=>o.remove());if(cfg.caps.ota===false)$$('.otac').forEach(e=>e.style.display='none');if(cfg.caps.saver===false)$$('.svr').forEach(e=>e.style.display='none');brv();maLoad();accLoad();$$('.snd').forEach(e=>e.style.display=cfg.caps.sound?'':'none');$$('.vol').forEach(e=>e.style.display=cfg.caps.volume?'':'none');$$('.led').forEach(e=>e.style.display=cfg.caps.led?'':'none');$$('.ori').forEach(e=>e.style.display=cfg.caps.orientation?'':'none');$$('.thm').forEach(e=>e.style.display=cfg.caps.theme===false?'none':'');$$('.bri').forEach(e=>e.style.display=cfg.caps.brightness===false?'none':'');$$('.kbb').forEach(e=>e.style.display=cfg.caps.kbBlink?'':'none');$$('.lto').forEach(e=>e.style.display=cfg.caps.led||cfg.caps.kbBlink?'':'none');
 rfl();$('#cpc').textContent=cfg.aprsis.computedPasscode;$('#wpw').textContent=cfg.wifi.passwordSet?'(saved; leave blank to keep)':'';$('#wclrw').style.display=cfg.wifi.passwordSet?'':'none';
 $('#apw').textContent=cfg.device.adminPasswordSet?'(set; leave blank to keep)':'(none)';$$('.hn').forEach(e=>e.textContent=cfg.wifi.hostname);setDirty(false);tbonds().catch(()=>{})}
-function rfl(){const v=$('[data-k="rfLink"]').value;$('#lorac').style.display=v=='lora'?'':'none';$('#tncc').style.display=$('#tncc3').style.display=v=='ble'?'':'none'}
+function rfl(){const v=$('[data-k="rfLink"]').value;$('#lorac').style.display=v=='lora'?'':'none';$('#kissc').style.display=v=='kissTcp'||v=='kissSerial'?'':'none';$('#kisst').style.display=v=='kissTcp'?'':'none';$('#kisss').style.display=v=='kissSerial'?'':'none';$('#tncc').style.display=$('#tncc3').style.display=v=='ble'?'':'none'}
 async function save(){if(accCustom&&!hexOk($('#acchex').value))return toast('Accent color must be a hex code like #1e88e5',1);const o={};let bad;$$('[data-k]').forEach(e=>{let v=e.type=='checkbox'?e.checked:e.value;
 if(e.dataset.t=='num'){if(e.validity.badInput||(v.trim()!==''&&!isFinite(v))){bad=bad||e;return}if(v.trim()==='')return;v=Number(v)}else if(e.dataset.t=='bool'&&e.type!='checkbox')v=v=='true';set(o,e.dataset.k,v)});
 if(bad){const l=bad.previousElementSibling;return toast((l&&l.tagName=='LABEL'?l.textContent:bad.dataset.k)+': enter a number',1)}
@@ -334,6 +340,7 @@ $('#bst').innerHTML='<p>GPS: '+(!g.enabled?'off':!g.alive?'<span style="color:va
 '<br>Beacon: <b>'+b.mode+'</b>'+(b.lastAgoS!=null?' · last '+age(b.lastAgoS)+' ago':'')+(b.nextInS!=null?' · next in '+age(b.nextInS):'')+(b.waitingFor?' · <span style="color:var(--mut)">waiting for '+esc(b.waitingFor)+'</span>':'')+(b.lastError?'<br><small style="color:var(--bad)">'+esc(b.lastError)+'</small>':'')+'</p>';
 $('#tst').innerHTML='<p>TNC: <b style="color:'+(t.connected?'var(--ok)':'var(--mut)')+'">'+esc(t.state)+'</b>'+(t.name||t.address?' · '+esc(t.name||'')+' <small>'+esc(t.address)+'</small>':'')+
 (t.connected?'<br><small>MTU '+t.mtu+' · RX '+t.rxFrames+' · TX '+t.txFrames+' · '+t.rxBytes+' bytes from radio'+(t.rxDropped?', '+t.rxDropped+' frames dropped':'')+'</small>':'')+(t.lastError&&!t.connected?'<br><small>'+esc(t.lastError)+(t.retryInS?', retry in '+t.retryInS+'s':'')+'</small>':'')+'</p>';
+if(s.kiss){const k=s.kiss;$('#kst').innerHTML='<p>KISS TNC: <b style="color:'+(k.connected?'var(--ok)':'var(--mut)')+'">'+esc(k.state)+'</b>'+(k.endpoint?' · '+esc(k.endpoint):'')+(k.connected?'<br><small>RX '+k.rxFrames+' · TX '+k.txFrames+'</small>':'')+(k.lastError&&!k.connected?'<br><small>'+esc(k.lastError)+(k.retryInS?', retry in '+k.retryInS+'s':'')+'</small>':'')+'</p>'}
 $('#lst').innerHTML='<p>LoRa: <b style="color:'+(L.state=='listening'||L.state=='transmitting'?'var(--ok)':L.state=='failed'?'var(--bad)':'var(--mut)')+'">'+esc(L.state)+'</b>'+(L.freqMhz?' · '+L.freqMhz.toFixed(3)+' MHz':'')+'<br><small>RX '+L.rxFrames+' · TX '+L.txFrames+' · bad '+L.rxBad+(L.lastRxAgoS!=null?' · last '+age(L.lastRxAgoS)+' ago, '+Math.round(L.lastRssi)+' dBm, SNR '+L.lastSnr.toFixed(1):'')+'</small>'+(L.lastError?'<br><small style="color:var(--bad)">'+esc(L.lastError)+'</small>':'')+'</p>';
 $('#st').innerHTML=s.callsign+' · v'+s.version+'<br>'+(w.staConnected?'Wi-Fi '+w.staSsid+' '+w.staIp:'Wi-Fi offline')+(w.apActive?' · AP on':'');
 $('#wst').innerHTML=w.staConnected?'<p style="color:var(--ok)">Connected to <b>'+w.staSsid+'</b> at <b>'+w.staIp+'</b> ('+w.rssi+' dBm).'+(w.apActive?' The setup AP will shut down shortly; reconnect to '+w.staSsid+' and open <b>http://'+w.staIp+'</b> or <b>http://'+w.hostname+'.local</b>.':'')+'</p>'

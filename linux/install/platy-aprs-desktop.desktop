@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Raspberry Pi desktop's menu entry: opens the desktop app, platy-aprs-gtk.
+# Installed to /usr/share/platy-aprs/; the apps copy it to
+# ~/.local/share/applications at each start. TryExec hides it once the
+# package is removed.
+[Desktop Entry]
+Type=Application
+Name=Platy APRS
+Comment=APRS messaging, stations and map over LoRa, a KISS TNC or APRS-IS
+TryExec=/usr/share/APPLaunch/bin/platy-aprs-gtk
+Exec=/usr/share/APPLaunch/bin/platy-aprs-launch --desktop
+Icon=/usr/share/platy-aprs/platy-aprs.png
+Terminal=false
+Categories=Network;HamRadio;
+StartupWMClass=platy-aprs

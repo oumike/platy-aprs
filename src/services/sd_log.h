@@ -7,6 +7,7 @@
 
 void sdLogPacket(const char *tnc2, bool tx, bool viaIs);
 void sdLogLoop();   // flushes buffered lines every few seconds
+void sdLogFlush();  // writes buffered lines now (before the app exits)
 
 struct SdLogFile {
     String name;

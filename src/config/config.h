@@ -55,7 +55,12 @@ struct SmartBeaconConfig {
     uint16_t minTurnTimeS = 15;
 };
 
-enum class RfLink : uint8_t { Ble, Lora, Off };
+// KissTcp / KissSerial: a host-side KISS TNC (Direwolf, a USB TNC); boards
+// with HAS_KISS_HOST only.
+enum class RfLink : uint8_t { Ble, Lora, Off, KissTcp, KissSerial };
+const char *rfLinkKey(RfLink l);     // JSON value: "ble", "lora", "off", "kissTcp", "kissSerial"
+const char *rfLinkLabel(RfLink l);   // "BLE TNC", "LoRa radio", ...
+inline bool rfLinkIsKissHost(RfLink l) { return l == RfLink::KissTcp || l == RfLink::KissSerial; }
 
 struct AppConfig {
     // Station
@@ -101,6 +106,12 @@ struct AppConfig {
     String tncWriteUuid = "00000002-ba2a-46c9-ae49-01b0961f68bb";
     String tncNotifyUuid = "00000003-ba2a-46c9-ae49-01b0961f68bb";
     bool tncAutoConnect = false;   // connect at boot and reconnect when the link drops
+
+    // KISS TNC on the host (HAS_KISS_HOST): TCP (Direwolf's KISS port) or a serial port
+    String kissHost = "localhost";
+    uint16_t kissPort = 8001;
+    String kissDevice = "/dev/ttyUSB0";
+    uint32_t kissBaud = 9600;
 
     // Wi-Fi
     bool wifiEnabled = true;   // off: no network, no setup AP (the web config is unreachable)
