@@ -1,0 +1,15 @@
+<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"
+ "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">
+<!-- SPDX-License-Identifier: GPL-3.0-or-later
+     Merged into the desktop's application menu: a Radio submenu for apps in
+     the HamRadio category, Platy APRS among them. -->
+<Menu>
+	<Name>Applications</Name>
+	<Menu>
+		<Name>Radio</Name>
+		<Directory>platy-aprs-radio.directory</Directory>
+		<Include>
+			<Category>HamRadio</Category>
+		</Include>
+	</Menu>
+</Menu>

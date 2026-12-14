@@ -169,10 +169,11 @@ endif()
 install(PROGRAMS install/platy-aprs-launch DESTINATION share/APPLaunch/bin)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/platy-aprs.desktop DESTINATION share/APPLaunch/applications)
 install(FILES install/platy-aprs.png DESTINATION share/APPLaunch/share/images)
-# The desktop menu entry and its icon. The store allows no files in
-# usr/share/applications, so the app copies the entry into
-# ~/.local/share/applications at each start (app/czero_process.cpp).
+# The desktop menu entry, its icon and a Radio submenu for it. The store
+# allows no files in usr/share/applications or /etc, so the app copies them
+# into ~/.local/share and ~/.config/menus at each start (app/czero_process.cpp).
 install(FILES install/platy-aprs-desktop.desktop DESTINATION share/platy-aprs RENAME platy-aprs.desktop)
+install(FILES install/platy-aprs-radio.menu install/platy-aprs-radio.directory DESTINATION share/platy-aprs)
 install(FILES install/platy-aprs.png DESTINATION share/platy-aprs)
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../LICENSE DESTINATION share/doc/platy-aprs RENAME copyright)
 set(CPACK_GENERATOR DEB)

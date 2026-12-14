@@ -22,7 +22,8 @@ sudo apt-get install -y ./platy-aprs-cardputer-zero-<version>_arm64.deb
 ```
 
 The LCD app appears in APPLaunch. The desktop app's menu entry is installed for the user the first time either
-app starts.
+app starts, under **Internet** and under a **Radio** submenu that collects the desktop's amateur-radio
+(HamRadio) apps.
 
 ## The desktop app
 
