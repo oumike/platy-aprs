@@ -123,7 +123,9 @@ A release ships only committed work on a branch in sync with origin. The script 
 `.github/workflows/release.yml`, which runs in the `release` environment: it builds every board, signs the OTA
 images with the `OTA_SIGNING_KEY` secret (after checking it matches `src/ota_signing_pubkey.h`), commits
 `VERSION`, tags `v<version>`, publishes the images, and keeps the `.elf` files as a workflow artifact.
-`--build-local` does the same on your machine. `.github/workflows/build.yml` builds every board from a clean
+`--build-local` does the same on your machine. A second job then builds the CardputerZero `.deb` from the tag on an
+arm64 runner and attaches it; publish it to the CardputerZero App Store from `linux/packaging` (its
+`app-builder.json`, icon and screenshots) with `czdev publish --deb <the release's .deb>`. `.github/workflows/build.yml` builds every board from a clean
 checkout on each push and pull request, runs the unit tests and checks flash headroom; it publishes nothing.
 
 ### Over-the-air updates

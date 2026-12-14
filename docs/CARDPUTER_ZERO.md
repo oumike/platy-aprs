@@ -15,6 +15,8 @@ runs at a time: a second copy says the app is already running.
 
 ## Install
 
+From the CardputerZero App Store, or with the `.deb` attached to each [release](../../../releases):
+
 ```sh
 sudo apt-get install -y ./platy-aprs-cardputer-zero-<version>_arm64.deb
 ```
@@ -64,3 +66,4 @@ each section plus a contact sheet per size to `linux/build/shots/`.
 | `linux/platy` | Linux versions of the BLE KISS, KISS host, OTA, audio, SD and Wi-Fi services |
 | `linux/gtk` | The desktop app: `gapp.*` is the frame (header, sidebar, styles, dialogs), `page_*.cpp` the sections |
 | `linux/install` | The launcher, menu entries and icons |
+| `linux/packaging` | The App Store listing: `app-builder.json`, the icon and screenshots |
