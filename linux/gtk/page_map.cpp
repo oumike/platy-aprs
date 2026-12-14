@@ -8,11 +8,14 @@
 
 #include <sys/stat.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <condition_variable>
 #include <deque>
 #include <map>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -471,7 +474,10 @@ private:
         // Stations.
         cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
         cairo_set_font_size(cr, std::max(10, fontPx() - 2));
-        const bool labels = zoom_ >= 8 || stationDbCount() < 40;
+        // Dots first, then labels by priority (us, the picked station, favorites, the rest),
+        // skipping any label that would overlap one already placed.
+        struct Lbl { double x, y; std::string s; int prio; };
+        std::vector<Lbl> lbls;
         for (size_t i = 0; i < stationDbCount(); ++i) {
             const Station *s = stationDbAt(i);
             if (!s || !s->hasPos) continue;
@@ -495,7 +501,7 @@ private:
                 cairo_set_line_width(cr, 3);
                 cairo_stroke(cr);
             }
-            if (labels || picked || fav) text(cr, x + r + 3, y + 4, s->call, 0x111111, 0xffffff);
+            lbls.push_back({x + r + 3, y + 4, s->call, picked ? 1 : fav ? 2 : 3});
         }
         // Us.
         double lat, lon;
@@ -511,7 +517,22 @@ private:
             cairo_set_source_rgb(cr, 1, 1, 1);
             cairo_set_line_width(cr, 2);
             cairo_stroke(cr);
-            text(cr, x + 11, y + 4, g_config.fullCallsign().c_str(), 0x111111, 0xffffff);
+            lbls.push_back({x + 11, y + 4, g_config.fullCallsign().c_str(), 0});
+        }
+        std::stable_sort(lbls.begin(), lbls.end(), [](const Lbl &a, const Lbl &b) { return a.prio < b.prio; });
+        cairo_font_extents_t fe;
+        cairo_font_extents(cr, &fe);
+        std::vector<std::array<double, 4>> placed;
+        for (const Lbl &l : lbls) {
+            cairo_text_extents_t te;
+            cairo_text_extents(cr, l.s.c_str(), &te);
+            const double x0 = l.x - 2, y0 = l.y - fe.ascent - 1, x1 = l.x + te.x_advance + 2, y1 = l.y + fe.descent + 1;
+            bool clash = false;
+            for (const auto &b : placed)
+                if (x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]) { clash = true; break; }
+            if (clash && l.prio > 1) continue;
+            placed.push_back({x0, y0, x1, y1});
+            text(cr, l.x, l.y, l.s.c_str(), 0x111111, 0xffffff);
         }
         // Scale: zoom, bottom right.
         char z[16];
