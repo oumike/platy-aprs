@@ -361,14 +361,19 @@ void oskHide() {
 }
 
 void oskShow(lv_obj_t *ta) {
-    const int h = lv_display_get_vertical_resolution(lv_display_get_default()) / 2;
+    // Half the height, but in portrait no taller than half the width, or the
+    // keys turn into tall slabs. Sized on each show: the screen may have turned.
+    lv_display_t *disp = lv_display_get_default();
+    const int vres = lv_display_get_vertical_resolution(disp);
+    const int hres = lv_display_get_horizontal_resolution(disp);
+    const int h = LV_MIN(vres, hres) / 2;
     if (!s_osk) {
         s_osk = lv_keyboard_create(lv_layer_top());
-        lv_obj_set_size(s_osk, lv_pct(100), h);
-        lv_obj_align(s_osk, LV_ALIGN_BOTTOM_MID, 0, 0);
         lv_obj_add_event_cb(s_osk, [](lv_event_t *) { oskHide(); }, LV_EVENT_READY, nullptr);
         lv_obj_add_event_cb(s_osk, [](lv_event_t *) { oskHide(); }, LV_EVENT_CANCEL, nullptr);
     }
+    lv_obj_set_size(s_osk, lv_pct(100), h);
+    lv_obj_align(s_osk, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_keyboard_set_textarea(s_osk, ta);
     lv_obj_set_hidden(s_osk, false);
     // Shrink the screen's content area so the field stays above the keyboard.
