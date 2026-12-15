@@ -4491,6 +4491,8 @@ void buildHome() {
         if (!first) first = b;
     }
     lv_group_focus_obj(first);
+    // LVGL only shows the focus ring after a key press; with a keyboard, show it from the start.
+    if (keyboardAttached()) lv_obj_add_state(lv_group_get_focused(grp), LV_STATE_FOCUS_KEY);
 
     // A label that would wrap (narrow screen, big text) takes its short form.
     lv_obj_update_layout(grid);
