@@ -932,28 +932,34 @@ lv_obj_t *addRow(lv_obj_t *list, lv_group_t *grp, bool fav, const char *text, co
     return b;
 }
 
-// "Favorite" toggle button for the callsign in buf (which must outlive the button).
-lv_obj_t *makeFavButton(lv_obj_t *parent, lv_group_t *grp, char *call) {
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(b, 6, 0);
-    lv_obj_set_style_pad_ver(b, 4, 0);
-    lv_obj_set_height(b, LV_SIZE_CONTENT);
-    lv_obj_set_width(b, LV_SIZE_CONTENT);
+// The screen title (the callsign in call, which must outlive the button) with
+// a star button right of it that toggles the favorite.
+lv_obj_t *makeFavTitle(lv_obj_t *scr, lv_group_t *grp, const char *title, char *call) {
+    lv_obj_t *row = lv_obj_create(scr);
+    lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_set_style_pad_column(row, 8, 0);
+    lv_obj_set_style_border_width(row, 0, 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_set_scrollable(row, false);
+    lv_obj_t *t = lv_label_create(row);
+    lv_label_set_text(t, title);
+    lv_obj_set_style_text_font(t, uiFont(16), 0);
+    lv_obj_t *b = lv_button_create(row);
+    lv_obj_set_style_pad_hor(b, 6, 0);
+    lv_obj_set_style_pad_ver(b, 0, 0);
+    lv_obj_set_size(b, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_add_style(b, &s_stRow, 0);   // brown, so the amber star shows
     lv_obj_add_style(b, &s_stRowFocus, LV_STATE_FOCUS_KEY);
-    const bool on = favIs(call);
-    makeStar(b, on);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, on ? "Favorite" : "Add to favorites");
+    makeStar(b, favIs(call));
     lv_obj_add_event_cb(b, [](lv_event_t *e) {
         lv_obj_t *btn = (lv_obj_t *)lv_event_get_current_target(e);
         const bool now = favToggle((const char *)lv_event_get_user_data(e));
         lv_obj_t *star = lv_obj_get_child(btn, 0);
         lv_label_set_text(star, now ? kStar : kStarOpen);
         lv_obj_set_style_text_color(star, now ? kAmber : kGrey, 0);
-        lv_label_set_text(lv_obj_get_child(btn, 1), now ? "Favorite" : "Add to favorites");
         toast(now ? "Added to favorites" : "Removed from favorites");
     }, LV_EVENT_CLICKED, call);
     lv_obj_set_user_flag(b, kUserFlagFav, true);   // found by Alt+F
@@ -1199,8 +1205,8 @@ void refreshStationDetail() {
 void openStationDetail(const char *call) {
     strlcpy(s_stDetailCall, call, sizeof(s_stDetailCall));
     lv_group_t *grp;
-    lv_obj_t *scr = newScreen(call, &grp);
-    makeFavButton(scr, grp, s_stDetailCall);
+    lv_obj_t *scr = newScreen(nullptr, &grp);
+    makeFavTitle(scr, grp, call, s_stDetailCall);
     // Focusable container so the d-pad can scroll long details.
     lv_obj_t *box = lv_obj_create(scr);
     lv_obj_set_width(box, lv_pct(100));
@@ -1733,13 +1739,20 @@ void refreshThread() {
 void openThread(const char *peer) {
     strlcpy(s_thr.peer, peer, sizeof(s_thr.peer));
     lv_group_t *grp;
-    lv_obj_t *scr = newScreen((String(LV_SYMBOL_ENVELOPE " ") + peer).c_str(), &grp);
+    lv_obj_t *scr = newScreen(nullptr, &grp);
     s_thr.grp = grp;
     s_thr.gen = 0;
     s_thr.sig = 0;
-    makeFavButton(scr, grp, s_thr.peer);
+    lv_obj_t *fav = makeFavTitle(scr, grp, (String(LV_SYMBOL_ENVELOPE " ") + peer).c_str(), s_thr.peer);
     s_thr.list = makeList(scr);
     s_thr.input = makeMessageInput(scr, grp, "Type, Enter to send");
+    // Left from an empty input goes up to the star.
+    lv_obj_add_event_cb(s_thr.input, [](lv_event_t *e) {
+        if (lv_event_get_key(e) != LV_KEY_LEFT) return;
+        if (lv_textarea_get_text((lv_obj_t *)lv_event_get_current_target(e))[0]) return;
+        lv_event_stop_processing(e);
+        lv_group_focus_obj((lv_obj_t *)lv_event_get_user_data(e));
+    }, (lv_event_code_t)(LV_EVENT_KEY | LV_EVENT_PREPROCESS), fav);
     lv_obj_add_event_cb(s_thr.input, [](lv_event_t *) { sendFromThread(); }, LV_EVENT_READY, nullptr);
     lv_obj_add_event_cb(scr, [](lv_event_t *) { s_thr.list = nullptr; }, LV_EVENT_DELETE, nullptr);
     pushScreen(scr, grp, refreshThread);

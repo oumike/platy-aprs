@@ -217,8 +217,10 @@ The M5Stack **Tab5 Keyboard** is found at power-on (fit it with the Tab5 off). W
 locked in landscape, upright above the keys, the Orientation setting is hidden and the on-screen keyboard stays
 away. **Aa** tapped is Shift for the next key, tapped twice is Caps Lock (LED lit), held is Shift. **Sym** held, or
 tapped before a key, types the key's second symbol. Esc is Back, the arrows move, and Backspace, Del and the arrows
-repeat when held. **Alt+1** to **Alt+5** jump to Home, Messages, Map, Monitor and Stations; **Alt+F** marks a favourite. The Tab5 has no LoRa radio, GPS or sound: it watches
-APRS-IS over Wi-Fi and reaches RF through a Bluetooth KISS TNC or a KISS TNC over TCP (see below). The LoRa
+repeat when held. **Alt+1** to **Alt+5** jump to Home, Messages, Map, Monitor and Stations; **Alt+F** marks a
+favourite.
+
+The Tab5 has no LoRa radio, GPS or sound: it watches APRS-IS over Wi-Fi and reaches RF through a Bluetooth KISS TNC or a KISS TNC over TCP (see below). The LoRa
 settings are hidden. Set a fixed position for beacons. Its microSD card holds map tiles, the packet log and
 backups. It has no screen button: the screen turns off at the timeout, and a double tap turns it back on.
 
@@ -307,6 +309,8 @@ conversation or start a **New message** to a callsign.
   sits left of the box on touch screens and right of it on the M9, where pressing **Right** with the cursor at
   the end of your text moves to it. Edit them under **Settings → Quick messages** or on the web **Station** tab.
 - Star a conversation to keep it at the top (**Alt+F** on the T-Deck and Mesh Deck keyboards, **Sym+F** on the Pager).
+  In an open conversation the star sits right of the callsign; with keys, **Left** from the empty message box
+  moves to it.
 - **Mark all as read** and **Delete all messages** sit above New message; deleting asks first and keeps starred
   conversations unless you select **Include starred conversations**.
 - Long-press a conversation for **Mark as read** or **Delete**. With keys, focus it and press **Right**
@@ -317,7 +321,7 @@ Conversations are stored on the SD card (`/platy/messages.json`).
 ## Stations, Monitor and Map
 
 **Stations** lists everyone heard, newest first. Open a station for its details: position, distance and
-bearing from you (when you both have a position), course and speed, comment, path, and when it was heard. Star a station to keep it at the top; favorites are never dropped when the list is full.
+bearing from you (when you both have a position), course and speed, comment, path, and when it was heard. Star a station (the star right of its callsign) to keep it at the top; favorites are never dropped when the list is full.
 
 **Monitor** shows every packet as it arrives or leaves, decoded where possible. Each line starts with **TX**
 for packets you sent (in blue) or **IS** for ones from APRS-IS (in grey), then how long ago; RF lines have no
