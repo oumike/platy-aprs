@@ -20,7 +20,7 @@
 #include <lgfx/v1/platforms/esp32p4/Panel_DSI.hpp>
 #include "tanmatsu_coproc.h"
 #elif defined(DEVICE_TAB5)
-#include <lgfx_user/M5Tab5.hpp>
+#include "tab5_panel.h"
 #elif defined(DEVICE_CARDPUTER_ZERO)
 #include <lgfx/v1/platforms/framebuffer/Panel_fb.hpp>
 #include <dirent.h>
@@ -649,9 +649,71 @@ private:
 };
 
 #elif defined(DEVICE_TAB5)
-// LovyanGFX's own M5Tab5: the IO expanders, which panel is fitted (ST7123 or
-// ILI9881C) with its touch, and the PWM backlight, on lgfx::i2c port 1.
-class LGFX_Board : public M5Tab5 {};
+// The panel's DPI frame buffer written directly (tab5_panel.cpp), with
+// LovyanGFX's calls and its rotations, so the rest of this file and the tilt
+// mapping (tab5_io.cpp) are as for the other boards. Frame (x, y) at rotation r
+// is native (nx, ny): r0 (x, y), r1 (W-1-y, x), r2 (W-1-x, H-1-y), r3 (y, H-1-x).
+class LGFX_Board {
+public:
+    bool init() { return tab5PanelBegin(); }
+    void setRotation(uint8_t r) { _rot = r & 3; }
+    int32_t width() const { return (_rot & 1) ? TAB5_PANEL_H : TAB5_PANEL_W; }
+    int32_t height() const { return (_rot & 1) ? TAB5_PANEL_W : TAB5_PANEL_H; }
+    void setBrightness(uint8_t b) { tab5PanelBacklight(b); }
+    void fillScreen(uint16_t) {
+        uint16_t *fb = tab5PanelFrame();
+        if (!fb) return;
+        memset(fb, 0, (size_t)TAB5_PANEL_W * TAB5_PANEL_H * 2);
+        tab5PanelFlush(0, TAB5_PANEL_H);
+    }
+    void pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const lgfx::rgb565_t *data) {
+        uint16_t *fb = tab5PanelFrame();
+        if (!fb || w <= 0 || h <= 0) return;
+        const uint16_t *src = reinterpret_cast<const uint16_t *>(data);
+        constexpr int W = TAB5_PANEL_W;
+        const ptrdiff_t step = _rot == 0 ? 1 : _rot == 1 ? W : _rot == 2 ? -1 : -W;
+        for (int32_t j = 0; j < h; ++j) {
+            const int32_t fy = y + j;
+            uint16_t *d = fb + native(x, fy);
+            const uint16_t *s = src + (size_t)j * w;
+            if (step == 1) {
+                memcpy(d, s, (size_t)w * 2);
+            } else {
+                for (int32_t i = 0; i < w; ++i, d += step) *d = s[i];
+            }
+        }
+        // The native rows the rectangle covers.
+        const int32_t a = row(x, y), b = row(x + w - 1, y + h - 1);
+        tab5PanelFlush(a < b ? a : b, (a < b ? b : a) + 1);
+    }
+    int getTouch(lgfx::touch_point_t *tp, int) {
+        int16_t nx, ny;
+        if (!tab5TouchRead(nx, ny)) return 0;
+        constexpr int W = TAB5_PANEL_W, H = TAB5_PANEL_H;
+        switch (_rot) {
+            case 1: tp->x = ny; tp->y = W - 1 - nx; break;
+            case 2: tp->x = W - 1 - nx; tp->y = H - 1 - ny; break;
+            case 3: tp->x = H - 1 - ny; tp->y = nx; break;
+            default: tp->x = nx; tp->y = ny; break;
+        }
+        return 1;
+    }
+
+private:
+    uint8_t _rot = 0;
+    size_t native(int32_t fx, int32_t fy) const {
+        constexpr int W = TAB5_PANEL_W, H = TAB5_PANEL_H;
+        switch (_rot) {
+            case 1: return (size_t)fx * W + (W - 1 - fy);
+            case 2: return (size_t)(H - 1 - fy) * W + (W - 1 - fx);
+            case 3: return (size_t)(H - 1 - fx) * W + fy;
+            default: return (size_t)fy * W + fx;
+        }
+    }
+    int32_t row(int32_t fx, int32_t fy) const {
+        return (int32_t)(native(fx, fy) / TAB5_PANEL_W);
+    }
+};
 
 #elif defined(DEVICE_CARDPUTER_ZERO)
 // The kernel drives the ST7789 (panel-mipi-dbi) as a 320x170 RGB565

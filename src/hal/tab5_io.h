@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 // M5Stack Tab5 bring-up beside the panel: the system I2C (through lgfx::i2c,
-// which LovyanGFX's M5Tab5 panel and touch use too), the ESP32-C6 (ESP-Hosted),
+// which the touch in tab5_panel.cpp uses too), the ESP32-C6 (ESP-Hosted),
 // the INA226 battery monitor, the BMI270 accelerometer and the full-reset
 // restart. DEVICE_TAB5 only.
 

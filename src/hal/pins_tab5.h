@@ -6,10 +6,11 @@
 // Sources: monster-cyberspace src/hal/tab5 (checked on hardware), M5GFX,
 // M5Unified and LovyanGFX's lgfx_user/M5Tab5.hpp.
 //
-// The panel (ST7123 or ILI9881C, found at boot), its touch and the backlight
-// are LovyanGFX's M5Tab5 (display.cpp). Every other part on the system I2C
-// (expanders, IMU, INA226) goes through lgfx::i2c on the same port, so one
-// driver owns the bus (tab5_io.cpp).
+// The panel (ST7123, ST7121 or ILI9881C, told by the touch controller at
+// boot), its touch and the backlight are driven directly (tab5_panel.cpp, from
+// monster-cyberspace): LovyanGFX's M5Tab5 doesn't know the ST7121. Every part
+// on the system I2C (expanders, touch, IMU, INA226) goes through lgfx::i2c on
+// one port (tab5_io.cpp).
 
 #define BOARD_NAME         "Tab5"
 #define HAS_TOUCH          1

@@ -16,7 +16,7 @@
 
 namespace {
 
-// ---- System I2C, shared with LovyanGFX's M5Tab5 (panel probe, touch) ----------
+// ---- System I2C (lgfx::i2c port 1), shared with the touch (tab5_panel.cpp) ---
 
 bool regWrite(uint8_t addr, uint8_t reg, uint8_t v) {
     return lgfx::i2c::writeRegister8(TAB5_I2C_PORT, addr, reg, v, 0, I2C_FREQ).has_value();
@@ -52,6 +52,30 @@ bool exp2Setup(bool c6On) {
     return regWrite(TAB5_EXP2_ADDR, kExpOut, out) && regWrite(TAB5_EXP2_ADDR, kExpHiZ, 0b00000110) &&
            regWrite(TAB5_EXP2_ADDR, kExpPullSel, 0b10111001) && regWrite(TAB5_EXP2_ADDR, kExpPullEn, 0b11111001) &&
            regWrite(TAB5_EXP2_ADDR, kExpDir, 0b10111001);
+}
+
+// ---- PI4IOE5V6408 expander 0x43: panel and touch resets, 5 V out -------------
+
+// Antenna internal, amplifier off, 5 V out on, LCD_RST an input with a pull-up
+// (never driven high), touch and camera out of reset (monster-cyberspace).
+constexpr uint8_t kExp1Out = 0b01110100, kExp1HiZ = 0b00001000, kExp1Pull = 0b00010000, kExp1Dir = 0b01100111;
+constexpr uint8_t kExp1Resets = (1u << 4) | (1u << 5);   // LCD_RST, TP_RST
+constexpr int kTouchIntPin = 23;
+
+// The panel and touch held in reset 100 ms with TP_INT pulled high, then 100 ms
+// to start (M5's bsp_reset_tp). Without it the ST7121's touch reports one
+// stuck point.
+bool exp1Setup() {
+    pinMode(kTouchIntPin, INPUT_PULLUP);
+    bool ok = regWrite(TAB5_EXP1_ADDR, kExpOut, kExp1Out & ~kExp1Resets) &&
+              regWrite(TAB5_EXP1_ADDR, kExpHiZ, kExp1HiZ) && regWrite(TAB5_EXP1_ADDR, kExpPullSel, kExp1Pull) &&
+              regWrite(TAB5_EXP1_ADDR, kExpPullEn, kExp1Pull) &&
+              regWrite(TAB5_EXP1_ADDR, kExpDir, kExp1Dir | kExp1Resets);
+    delay(100);
+    ok = regWrite(TAB5_EXP1_ADDR, kExpDir, kExp1Dir) && regWrite(TAB5_EXP1_ADDR, kExpOut, kExp1Out) && ok;
+    delay(100);
+    pinMode(kTouchIntPin, INPUT);
+    return ok;
 }
 
 // ---- BMI270 (accelerometer only) --------------------------------------------
@@ -142,6 +166,7 @@ void tab5Begin() {
     esp_register_shutdown_handler(fullRestart);
     if (!lgfx::i2c::init(TAB5_I2C_PORT, PIN_I2C_SDA, PIN_I2C_SCL).has_value())
         Serial.println("[tab5] system I2C init failed");
+    if (!exp1Setup()) Serial.println("[tab5] IO expander 0x43 not answering");
     // The C6 off and on, so it starts fresh with the host (M5Unified).
     if (exp2Setup(false)) {
         delay(100);
