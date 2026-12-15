@@ -210,6 +210,15 @@ uint16_t tab5BatteryMv() {
     return mv < 5000 ? 0 : (uint16_t)mv;   // under 5 V: no pack, running from USB
 }
 
+namespace {
+// Panel rotation -> Orientation (display.cpp's panelRotation with TFT_ROTATION 1).
+int orientationFor(int rotation) {
+    static const int8_t kOrient[4] = {(int8_t)Orientation::Portrait180, (int8_t)Orientation::Landscape,
+                                      (int8_t)Orientation::Portrait, (int8_t)Orientation::Landscape180};
+    return rotation < 0 ? -1 : kOrient[rotation & 3];
+}
+}  // namespace
+
 int tab5ImuOrientation() {
     // Which panel rotation gravity points "down" in (LovyanGFX: rotation 0 is
     // native portrait, frame down = +y; 1: -x; 2: -y; 3: +x), taken once it
@@ -217,10 +226,10 @@ int tab5ImuOrientation() {
     static int s_settled = -1, s_candidate = -1;
     static uint32_t s_since = 0, s_lastMs = 0;
     const uint32_t now = millis();
-    if (s_lastMs && now - s_lastMs < 100) return s_settled;
+    if (s_lastMs && now - s_lastMs < 100) return orientationFor(s_settled);
     s_lastMs = now | 1;
     float gx, gy, gz;
-    if (!imuGravity(gx, gy, gz)) return s_settled;
+    if (!imuGravity(gx, gy, gz)) return orientationFor(s_settled);
     const float plane = sqrtf(gx * gx + gy * gy);
     const float total = sqrtf(gx * gx + gy * gy + gz * gz);
     int pick = -1;
@@ -245,10 +254,6 @@ int tab5ImuOrientation() {
         s_candidate = -1;
         Serial.printf("[tab5] tilt: panel rotation %d\n", pick);
     }
-    if (s_settled < 0) return -1;
-    // Panel rotation -> Orientation (display.cpp's panelRotation with TFT_ROTATION 1).
-    static const int8_t kOrient[4] = {(int8_t)Orientation::Portrait180, (int8_t)Orientation::Landscape,
-                                      (int8_t)Orientation::Portrait, (int8_t)Orientation::Landscape180};
-    return kOrient[s_settled];
+    return orientationFor(s_settled);
 }
 #endif
