@@ -116,7 +116,11 @@ void loadCss() {
     css += ".bubble-in { background-color: " + card + "; border-radius: 12px; padding: 6px 10px; }\n";
     css += ".bubble-out { background-color: alpha(" + acc + ", 0.28); border-radius: 12px; padding: 6px 10px; }\n";
     css += ".platy-list, .platy-list row { background-color: " + bg + "; }\n";
-    css += ".platy-list row { padding: 6px 10px; border-bottom: 1px solid alpha(" + dim + ", 0.18); }\n";
+    css += ".platy-list row { padding: 6px 10px; border-bottom: 1px solid alpha(" + dim + ", 0.18); color: " + text +
+           "; }\n";
+    // Not left to the system theme, which may not follow Platy's dark mode.
+    css += ".platy-list row label:not(.dim):not(.badge):not(.green):not(.amber):not(.red):not(.out) { color: " +
+           text + "; }\n";
     css += ".platy-list row:selected { background-color: alpha(" + acc + ", 0.35); color: " + text + "; }\n";
     css += ".platy-list row:selected label { color: " + text + "; }\n";
     css += ".platy-list row:selected label.dim { color: " + dim + "; }\n";
