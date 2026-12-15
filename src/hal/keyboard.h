@@ -14,6 +14,8 @@ void keyboardSetHotkeyHandler(KeyboardHotkeyHandler h);
 
 // The LVGL keypad device; attach a group to it with lv_indev_set_group().
 lv_indev_t *keyboardIndev();
+// A physical keyboard is there (the Tab5's optional one is found at boot).
+bool keyboardAttached();
 
 // LVGL user-flag bit (lv_obj_set_user_flag) marking a widget that takes UP/DOWN
 // as arrow keys instead of focus moves, e.g. the map. Bits 1..3 are used in ui.cpp.

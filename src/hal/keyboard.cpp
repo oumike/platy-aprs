@@ -423,6 +423,185 @@ uint8_t tmKey(int b, const uint8_t *m) {
 }
 #endif
 
+#if defined(DEVICE_TAB5)
+// The M5Stack Tab5 Keyboard: an STM32 at 0x6D on Ext.Port1 (GPIO 0/1, INT 50),
+// run in its Normal mode, where each press and release is one event byte (bit
+// 7 pressed, bits 6-4 row, bits 3-0 column). Registers from
+// M5Tab5-Keyboard-Internal-FW; layers as monster-cyberspace (keymap_tab5):
+// Aa tapped is a one-shot Shift, twice Caps Lock, held Shift; Sym held is the
+// second layer, tapped the next key's. Alt+1..5 are Home, Messages, Map,
+// Monitor and Stations, as the Tanmatsu's F1..F5. It is fitted with the power
+// off, so it is looked for once, on Arduino's Wire (port 0; the system bus is
+// lgfx::i2c port 1).
+constexpr uint8_t kT5Addr = 0x6D;
+constexpr int kT5Sda = 0, kT5Scl = 1, kT5Int = 50;
+constexpr uint8_t kT5RegIntStatus = 0x01, kT5RegBrightness = 0x03, kT5RegMode = 0x10, kT5RegRgbMode = 0x11,
+                  kT5RegEvent = 0x20, kT5RegLed0 = 0x60, kT5RegLed1 = 0x64, kT5RegVersion = 0xFE;
+constexpr uint8_t kT5NoEvent = 0xFF;
+constexpr uint32_t kT5IdlePollMs = 50, kT5RepeatDelayMs = 450, kT5RepeatMs = 70, kT5AaDoubleMs = 500,
+                   kT5AaHoldMs = 1000;
+constexpr int kT5Rows = 5, kT5Cols = 14;
+constexpr char kT5Base[kT5Rows][kT5Cols + 1] = {
+    "\0001234567890-+\0",
+    "`!@#$%^&*()[]\\",
+    "\0qwertyuiop;'\0",
+    "\0\0asdfghjkl\0_\0",
+    "\0\0zxcvbnm.\0\0\0 ",
+};
+constexpr char kT5SymLayer[kT5Rows][kT5Cols + 1] = {
+    "\0\0\0\0\0\0\0\0\0\0\0\0\0\0",
+    "~?\0\0\0\0\0\0/<>{}|",
+    "\0\0\0\0\0\0\0\0\0\0\0:\"\0",
+    "\0\0\0\0\0\0\0\0\0\0\0\0=\0",
+    "\0\0\0\0\0\0\0\0\0,\0\0\0\0",
+};
+enum : uint8_t { kT5Esc = 0x00, kT5Del = 0x0D, kT5Tab = 0x20, kT5Bksp = 0x2D, kT5Sym = 0x30, kT5Aa = 0x31,
+                 kT5Up = 0x3B, kT5Enter = 0x3D, kT5Ctrl = 0x40, kT5Alt = 0x41, kT5Left = 0x4A, kT5Down = 0x4B,
+                 kT5Right = 0x4C };
+
+bool s_t5Present = false;
+uint32_t s_t5LastPollMs = 0;
+bool s_t5AaDown = false, s_t5AaUsed = false, s_t5Shift = false, s_t5Caps = false;
+uint32_t s_t5AaDownMs = 0, s_t5AaTapMs = 0;
+bool s_t5SymDown = false, s_t5SymUsed = false, s_t5SymNext = false, s_t5CtrlDown = false, s_t5AltDown = false;
+uint8_t s_t5HeldPos = 0xFF, s_t5HeldKey = 0;
+uint32_t s_t5RepeatAtMs = 0;
+uint8_t s_t5LedShown = 0xFF;
+
+bool t5Write(uint8_t reg, const uint8_t *data, size_t n) {
+    Wire.beginTransmission(kT5Addr);
+    Wire.write(reg);
+    Wire.write(data, n);
+    return Wire.endTransmission() == 0;
+}
+
+bool t5Write8(uint8_t reg, uint8_t v) { return t5Write(reg, &v, 1); }
+
+bool t5Read8(uint8_t reg, uint8_t &v) {
+    Wire.beginTransmission(kT5Addr);
+    Wire.write(reg);
+    if (Wire.endTransmission(false) != 0) return false;
+    if (Wire.requestFrom((int)kT5Addr, 1) != 1) return false;
+    v = Wire.read();
+    return true;
+}
+
+// LED 0 shows Caps Lock (white) or a pending Shift (dim).
+void t5ShiftLed() {
+    const uint8_t level = s_t5Caps ? 0x40 : s_t5Shift ? 0x10 : 0;
+    if (level == s_t5LedShown) return;
+    const uint8_t bgr[3] = {level, level, level};
+    if (t5Write(kT5RegLed0, bgr, 3)) s_t5LedShown = level;
+}
+
+bool t5Detect() {
+    Wire.begin(kT5Sda, kT5Scl, 400000);
+    Wire.setTimeOut(20);
+    // An address-only probe first: a register read from an empty bus logs an I2C error.
+    Wire.beginTransmission(kT5Addr);
+    uint8_t version = 0;
+    if (Wire.endTransmission() != 0 || !t5Read8(kT5RegVersion, version)) {
+        Serial.println("[kb] no Tab5 Keyboard");
+        return false;
+    }
+    if (!t5Write8(kT5RegMode, 0) || !t5Write8(kT5RegRgbMode, 1) || !t5Write8(kT5RegBrightness, 100)) {
+        Serial.println("[kb] Tab5 Keyboard setup failed");
+        return false;
+    }
+    uint8_t e;
+    for (int i = 0; i < 64 && t5Read8(kT5RegEvent, e) && e != kT5NoEvent; ++i) {
+    }
+    t5Write8(kT5RegIntStatus, 0);
+    pinMode(kT5Int, INPUT_PULLUP);
+    const uint8_t off[3] = {0, 0, 0};
+    t5Write(kT5RegLed0, off, 3);
+    t5Write(kT5RegLed1, off, 3);
+    s_t5LedShown = 0;
+    Serial.printf("[kb] Tab5 Keyboard fw 0x%02X\n", version);
+    return true;
+}
+
+// The key a press makes, or 0.
+uint8_t t5Press(int row, int col, uint32_t now) {
+    const uint8_t pos = (uint8_t)(row << 4 | col);
+    switch (pos) {
+        case kT5Aa: s_t5AaDown = true; s_t5AaUsed = false; s_t5AaDownMs = now; return 0;
+        case kT5Sym: s_t5SymDown = true; s_t5SymUsed = false; return 0;
+        case kT5Ctrl: s_t5CtrlDown = true; return 0;
+        case kT5Alt: s_t5AltDown = true; return 0;
+        default: break;
+    }
+    s_t5AaUsed = s_t5AaUsed || s_t5AaDown;
+    s_t5SymUsed = s_t5SymUsed || s_t5SymDown;
+    uint8_t k = 0;
+    switch (pos) {
+        case kT5Esc: k = RK_BACK; break;
+        case kT5Enter: k = RK_ENTER; break;
+        case kT5Tab: k = RK_TAB; break;
+        case kT5Del: case kT5Bksp: k = RK_BKSP; break;
+        case kT5Up: k = RK_UP; break;
+        case kT5Down: k = RK_DOWN; break;
+        case kT5Left: k = RK_LEFT; break;
+        case kT5Right: k = RK_RIGHT; break;
+        default: break;
+    }
+    if (k) {
+        if (k != RK_BACK && k != RK_ENTER && k != RK_TAB) {
+            s_t5HeldPos = pos;
+            s_t5HeldKey = k;
+            s_t5RepeatAtMs = now + kT5RepeatDelayMs;
+        }
+        return k;
+    }
+    const char base = kT5Base[row][col];
+    if (!base) return 0;
+    if (s_t5AltDown) {
+        static const uint8_t kAltDigit[] = {0, RK_HOME, RK_MESSAGE, RK_MAP, RK_MONITOR, RK_SUB_BACK};
+        if (base >= '1' && base <= '5') return kAltDigit[base - '0'];
+        return base == 'f' ? RK_FAVORITE : 0;
+    }
+    if (s_t5CtrlDown) return 0;
+    const bool shift = s_t5AaDown || s_t5Shift;
+    char c = base;
+    if (base >= 'a' && base <= 'z') {
+        if (shift || s_t5Caps) c = (char)(base - 'a' + 'A');
+    } else if ((shift || s_t5SymDown || s_t5SymNext) && kT5SymLayer[row][col]) {
+        c = kT5SymLayer[row][col];
+    }
+    s_t5Shift = false;
+    s_t5SymNext = false;
+    return (uint8_t)c;
+}
+
+void t5Release(int row, int col, uint32_t now) {
+    const uint8_t pos = (uint8_t)(row << 4 | col);
+    if (pos == s_t5HeldPos) s_t5HeldPos = 0xFF;
+    switch (pos) {
+        case kT5Aa:
+            s_t5AaDown = false;
+            if (s_t5AaUsed || now - s_t5AaDownMs > kT5AaHoldMs) return;
+            if (s_t5Caps) {
+                s_t5Caps = false;
+                s_t5Shift = false;
+            } else if (s_t5Shift && now - s_t5AaTapMs <= kT5AaDoubleMs) {
+                s_t5Caps = true;
+                s_t5Shift = false;
+            } else {
+                s_t5Shift = true;
+            }
+            s_t5AaTapMs = now;
+            return;
+        case kT5Sym:
+            s_t5SymDown = false;
+            if (!s_t5SymUsed) s_t5SymNext = !s_t5SymNext;
+            return;
+        case kT5Ctrl: s_t5CtrlDown = false; return;
+        case kT5Alt: s_t5AltDown = false; return;
+        default: return;
+    }
+}
+#endif
+
 #if defined(DEVICE_M9) || defined(DEVICE_MESH_DECK) || defined(DEVICE_TLORA_PAGER) || \
     defined(DEVICE_TDECK_PRO) || defined(DEVICE_TANMATSU)
 WakeButton s_bootBtn;   // BOOT: tap = screen off, hold = wake
@@ -506,6 +685,8 @@ void hwBegin() {
     pinMode(PIN_BOOT_BTN, INPUT_PULLUP);
 #elif defined(DEVICE_CARDPUTER_ZERO)
     s_present = czeroKeysBegin();
+#elif defined(DEVICE_TAB5)
+    s_t5Present = t5Detect();
 #endif
 }
 
@@ -765,6 +946,33 @@ void hwPoll(uint32_t now) {
         s_tmRepeatAtMs = now + kTmRepeatMs;
     }
     memcpy(s_tmPrev, m, sizeof(m));
+#elif defined(DEVICE_TAB5)
+    if (!s_t5Present) return;
+    // INT (active low) says events are queued; a slow poll covers a missed edge.
+    if (digitalRead(kT5Int) == LOW || now - s_t5LastPollMs >= kT5IdlePollMs) {
+        s_t5LastPollMs = now;
+        uint8_t e;
+        int n = 0;
+        while (n < 16 && t5Read8(kT5RegEvent, e) && e != kT5NoEvent) {
+            ++n;
+            const int row = (e >> 4) & 0x07, col = e & 0x0F;
+            if (row >= kT5Rows || col >= kT5Cols) continue;
+#ifdef PLATY_SERIAL_KEYS
+            Serial.printf("[kb] event 0x%02X\n", e);
+#endif
+            if (e & 0x80) {
+                if (const uint8_t k = t5Press(row, col, now)) input(k);
+            } else {
+                t5Release(row, col, now);
+            }
+        }
+        if (n) t5Write8(kT5RegIntStatus, 0);
+    }
+    if (s_t5HeldPos != 0xFF && (int32_t)(now - s_t5RepeatAtMs) >= 0) {
+        input(s_t5HeldKey);
+        s_t5RepeatAtMs = now + kT5RepeatMs;
+    }
+    t5ShiftLed();
 #elif defined(DEVICE_CARDPUTER_ZERO)
     // The kernel decodes the matrix, layers and autorepeat (linux/app/keys_linux.cpp).
     (void)now;
@@ -815,6 +1023,16 @@ uint32_t keyboardLastInputMs() { return s_lastInputMs; }
 void keyboardSetHotkeyHandler(KeyboardHotkeyHandler h) { s_hotkey = h; }
 
 lv_indev_t *keyboardIndev() { return s_indev; }
+
+bool keyboardAttached() {
+#if defined(DEVICE_TAB5)
+    return s_t5Present;
+#elif HAS_KEYBOARD
+    return s_present;
+#else
+    return false;
+#endif
+}
 
 #if defined(DEVICE_TDECK)
 // The backlight belongs to the keyboard's own ESP32-C3: command 0x01 then a

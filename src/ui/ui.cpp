@@ -361,6 +361,7 @@ void oskHide() {
 }
 
 void oskShow(lv_obj_t *ta) {
+    if (keyboardAttached()) return;
     // Half the height, but in portrait no taller than half the width, or the
     // keys turn into tall slabs. Sized on each show: the screen may have turned.
     lv_display_t *disp = lv_display_get_default();
@@ -4175,7 +4176,7 @@ void openSettings() {
     s_textSizeItem = ts;
     lv_label_set_text(lv_obj_get_child(ts, 1), (String(EL("Text size: ", "Text: ")) + textSizeLabel(g_config.textSize)).c_str());
     s_orientItem = nullptr;
-    if (displayCanRotate()) {
+    if (displayCanRotate() && !keyboardAttached()) {   // a keyboard locks it
         lv_obj_t *ori = addItem(list, grp, LV_SYMBOL_REFRESH, "", [](lv_event_t *) {
             // Last, on boards with a tilt sensor: "Auto" follows how the device
             // is held; the fixed choice is kept for when it lies flat.
@@ -4747,6 +4748,10 @@ void uiLoop() {
         const int tilt = boardTiltOrientation();
         if (tilt >= 0) wantOrient = (Orientation)tilt;
     }
+#endif
+#if defined(DEVICE_TAB5)
+    // The Tab5 Keyboard holds it in the landscape upright above it.
+    if (keyboardAttached()) wantOrient = Orientation::Landscape180;
 #endif
     if (s_orientLabelDirty && wantOrient == s_appliedOrient) {
         // Auto toggled without a rotation: no rebuild, so refresh the label.

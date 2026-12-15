@@ -209,9 +209,15 @@ board itself.
 ### M5Stack Tab5
 
 The 5" 1280×720 touch screen is drawn at twice the size of the other touch boards' layouts, so everything is
-finger-sized. There is no keyboard; text fields bring up the on-screen keyboard. **Settings → Orientation** is
+finger-sized. Without a keyboard, text fields bring up the on-screen keyboard. **Settings → Orientation** is
 **Auto (tilt)** by default: the screen turns to whichever way up the Tab5 is held, after half a second, and stays
-put while it lies flat; pick a fixed orientation to lock it. The Tab5 has no LoRa radio, GPS or sound: it watches
+put while it lies flat; pick a fixed orientation to lock it.
+
+The M5Stack **Tab5 Keyboard** is found at power-on (fit it with the Tab5 off). While it is attached, the screen is
+locked in landscape, upright above the keys, the Orientation setting is hidden and the on-screen keyboard stays
+away. **Aa** tapped is Shift for the next key, tapped twice is Caps Lock (LED lit), held is Shift. **Sym** held, or
+tapped before a key, types the key's second symbol. Esc is Back, the arrows move, and Backspace, Del and the arrows
+repeat when held. **Alt+1** to **Alt+5** jump to Home, Messages, Map, Monitor and Stations; **Alt+F** marks a favourite. The Tab5 has no LoRa radio, GPS or sound: it watches
 APRS-IS over Wi-Fi and reaches RF through a Bluetooth KISS TNC or a KISS TNC over TCP (see below). The LoRa
 settings are hidden. Set a fixed position for beacons. Its microSD card holds map tiles, the packet log and
 backups. It has no screen button: the screen turns off at the timeout, and a double tap turns it back on.
