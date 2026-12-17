@@ -1,8 +1,13 @@
 #include "config.h"
 #include "aprs/passcode.h"
 #include <LittleFS.h>
+#include "services/launcher.h"
+#if !PLATY_LINUX
+#include <Preferences.h>
+#endif
 #include <sys/stat.h>
 #include <limits>
+#include <memory>
 #include <type_traits>
 
 AppConfig g_config;
@@ -535,7 +540,53 @@ static bool loadFile(const char *path) {
     return true;
 }
 
+#if !PLATY_LINUX
+// Under Launcher the "spiffs" partition, if any, belongs to another app (and
+// LittleFS.begin(true) would format it), so the config goes to NVS instead.
+static const char *kNvsNs = "platy";
+static const char *kNvsKey = "config";
+
+static bool nvsBegin() {
+    Preferences p;
+    if (!p.begin(kNvsNs, true) || !p.isKey(kNvsKey)) {
+        p.end();
+        Serial.println("[config] no config in NVS yet; using defaults");
+        s_fresh = true;
+        return true;
+    }
+    const size_t len = p.getBytesLength(kNvsKey);
+    std::unique_ptr<char[]> buf(new char[len + 1]);
+    const size_t got = p.getBytes(kNvsKey, buf.get(), len);
+    p.end();
+    JsonDocument doc;
+    DeserializationError err = deserializeJson(doc, buf.get(), got);
+    if (err) {
+        Serial.printf("[config] NVS: parse error %s; using defaults\n", err.c_str());
+        return false;
+    }
+    const String problem = configFromJson(g_config, doc.as<JsonObjectConst>());
+    if (problem.length()) Serial.printf("[config] NVS: %s (kept the default)\n", problem.c_str());
+    Serial.printf("[config] loaded from NVS, station %s\n", g_config.fullCallsign().c_str());
+    return true;
+}
+
+static bool nvsSave(const JsonDocument &doc) {
+    String json;
+    serializeJson(doc, json);
+    Preferences p;
+    if (!p.begin(kNvsNs, false)) return false;
+    // One key, so a power cut leaves either the old or the new copy.
+    const bool ok = p.putBytes(kNvsKey, json.c_str(), json.length()) == json.length();
+    p.end();
+    if (!ok) Serial.printf("[config] NVS save failed (%u bytes)\n", (unsigned)json.length());
+    return ok;
+}
+#endif
+
 bool configBegin() {
+#if !PLATY_LINUX
+    if (launcherIsHost()) return nvsBegin();
+#endif
     if (!LittleFS.begin(true)) {
         Serial.println("[config] LittleFS mount failed; using defaults");
         return false;
@@ -564,6 +615,9 @@ bool configSave() {
     configToJson(g_config, doc.to<JsonObject>());
     doc["wifi"]["password"] = g_config.wifiPassword;
     doc["device"]["adminPassword"] = g_config.adminPassword;
+#if !PLATY_LINUX
+    if (launcherIsHost()) return nvsSave(doc);
+#endif
     File f = LittleFS.open(kTmpPath, "w");
     if (!f) return false;
     const size_t want = measureJson(doc);

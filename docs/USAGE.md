@@ -439,6 +439,16 @@ failed or interrupted install leaves the running firmware untouched.
 Updates need the flash layout Platy APRS ships with. A device installed some other way (for example by a
 multi-firmware installer) is not offered updates; reflash the factory image over USB once.
 
+### Running under Launcher
+
+Platy APRS can be installed from [Launcher](https://github.com/bmorcelli/Launcher) using its app image
+(`platy-aprs-<board>-vX.Y.Z-ota.bin`). Under Launcher:
+
+- Updates come through Launcher; the firmware update screen says so and doesn't offer updates itself.
+- Settings are kept in the shared NVS partition, not on a file system of Platy's own, so no partition belonging
+  to Launcher or another app is mounted or formatted. What Platy keeps on the SD card (messages, the packet log)
+  is unaffected.
+
 ## Backup, restore and the packet log
 
 **Backups** (web **Device** tab): download a backup file, restore one by uploading it, or save backups to the SD

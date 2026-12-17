@@ -3799,7 +3799,8 @@ void refreshOta() {
         case OtaState::Done: t += "Installed " + o.latest + ". Rebooting..."; break;
         case OtaState::Failed: t += "Failed: " + o.error; break;
     }
-    if (!o.layoutOk) t = String("Running ") + APP_VERSION + "\nUpdates need the factory image: reflash over USB.";
+    if (o.launcher) t = String("Running ") + APP_VERSION + "\nInstalled by Launcher: update through Launcher.";
+    else if (!o.layoutOk) t = String("Running ") + APP_VERSION + "\nUpdates need the factory image: reflash over USB.";
     else if (WiFi.status() != WL_CONNECTED && o.state != OtaState::Installing) t += "\n\nNot on Wi-Fi.";
     lv_label_set_text(s_ota.info, t.c_str());
     if (o.state == OtaState::Available) lv_obj_set_hidden(s_ota.install, false);

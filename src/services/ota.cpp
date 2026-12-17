@@ -15,6 +15,7 @@
 #include "mbedtls/md.h"
 #include "mbedtls/pk.h"
 #include "mbedtls/sha256.h"
+#include "services/launcher.h"
 
 #if defined(DEVICE_M9)
 #define OTA_ASSET_SLUG "m9"
@@ -446,8 +447,10 @@ const char *otaStateName(OtaState s) {
 
 void otaBegin() {
     s_mtx = xSemaphoreCreateMutex();
-    s_st.layoutOk = layoutSupportsUpdate();
-    if (!s_st.layoutOk) Serial.println("[ota] flash layout not ours: updates disabled");
+    s_st.launcher = launcherIsHost();
+    s_st.layoutOk = !s_st.launcher && layoutSupportsUpdate();
+    if (s_st.launcher) Serial.println("[ota] installed by Launcher: updates go through Launcher");
+    else if (!s_st.layoutOk) Serial.println("[ota] flash layout not ours: updates disabled");
 }
 
 OtaStatus otaStatus() {

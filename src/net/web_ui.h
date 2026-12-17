@@ -321,7 +321,7 @@ else if(confirm('Delete '+j.files[i].name+'?')){await fetch('/api/logs/delete?na
 async function ota(){const o=await (await fetch('/api/ota')).json();let t='Running '+o.running+' ('+o.board+')';
 const st={idle:'',checking:'Checking…','up-to-date':'Up to date (latest '+o.latest+')',available:'Update available: '+o.latest,
 installing:'Installing '+o.latest+'… '+(o.total?Math.round(o.written*100/o.total)+'%':Math.round(o.written/1024)+' KB'),done:'Installed '+o.latest+', rebooting…',failed:'Failed: '+o.error}[o.state];
-if(!o.layoutOk)t+='. Updates unavailable on this flash layout; reflash the factory image.';else if(st)t+='. '+st;
+if(o.launcher)t+='. Installed by Launcher: update through Launcher.';else if(!o.layoutOk)t+='. Updates unavailable on this flash layout; reflash the factory image.';else if(st)t+='. '+st;
 $('#ota').textContent=t;$('#otai').style.display=o.state=='available'?'':'none'}
 async function otaGo(a){const r=await fetch('/api/ota/'+a,{method:'POST'});if(!r.ok)toast((await r.json()).error,1);ota()}
 setInterval(()=>{if(tab=='Device')ota().catch(()=>{})},2000)

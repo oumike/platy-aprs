@@ -857,6 +857,7 @@ void sendOtaStatus() {
     doc["written"] = o.written;
     doc["total"] = o.total;
     doc["layoutOk"] = o.layoutOk;
+    doc["launcher"] = o.launcher;
     sendJson(200, doc);
 }
 
