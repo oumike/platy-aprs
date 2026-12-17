@@ -540,6 +540,7 @@ private:
                                  "Picking a colour chooses the one that reads best");
         comboField(b, "Units", {"Imperial (mi, mph, ft)", "Metric (km, km/h, m)"},
                    [](const AppConfig &c) { return (int)c.units; }, [](AppConfig &c, int i) { c.units = (Units)i; });
+        switchField(b, "Spell check", &AppConfig::spellCheck, "Suggest fixes for misspelt words in messages");
     }
 
     uint32_t accentRgb() {

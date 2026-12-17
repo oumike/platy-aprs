@@ -9,6 +9,7 @@
 #include "gapp.h"
 #include "services/messages.h"
 #include "services/router.h"
+#include "util/spell.h"
 
 namespace gapp {
 namespace {
@@ -140,7 +141,10 @@ public:
         gtk_entry_set_width_chars(GTK_ENTRY(entry_), 6);
         gtk_entry_set_placeholder_text(GTK_ENTRY(entry_), "Message (67 characters)");
         onActivate(entry_, [this] { send(); });
-        onChanged(entry_, [this] { updateCount(); });
+        onChanged(entry_, [this] {
+            updateCount();
+            checkSpelling();
+        });
         quick_ = gtk_menu_button_new();
         gtk_widget_set_tooltip_text(quick_, "Quick messages");
         gtk_button_set_image(GTK_BUTTON(quick_), gtk_image_new_from_icon_name("document-edit-symbolic",
@@ -152,6 +156,11 @@ public:
         gtk_box_pack_start(GTK_BOX(comp), count_, false, false, 0);
         gtk_box_pack_start(GTK_BOX(comp), quick_, false, false, 0);
         gtk_box_pack_start(GTK_BOX(comp), sendBtn_, false, false, 0);
+        // Spell suggestions for the word just finished, above the entry.
+        spellBar_ = hbox(6);
+        gtk_widget_set_margin_start(spellBar_, 6);
+        gtk_widget_set_no_show_all(spellBar_, true);
+        gtk_box_pack_start(GTK_BOX(conv), spellBar_, false, false, 0);
         gtk_box_pack_start(GTK_BOX(conv), comp, false, false, 0);
         gtk_stack_add_named(GTK_STACK(right_), conv, "conv");
         gtk_box_pack_start(GTK_BOX(rightCol_), right_, true, true, 0);
@@ -358,6 +367,68 @@ private:
         setText(count_, std::to_string(gtk_entry_get_text_length(GTK_ENTRY(entry_))) + "/67");
     }
 
+    static bool spellWordChar(char c) { return isalnum((unsigned char)c) || c == '\'' || (unsigned char)c >= 0x80; }
+
+    void hideSpelling() { gtk_widget_hide(spellBar_); }
+    void clearSpelling() {
+        gtk_container_foreach(GTK_CONTAINER(spellBar_), +[](GtkWidget *c, gpointer) { gtk_widget_destroy(c); },
+                              nullptr);
+        gtk_widget_hide(spellBar_);
+    }
+
+    // When a word has just been finished by a space or punctuation and it is
+    // not in the list, offer up to three replacements; clicking one swaps it
+    // in. Typing on simply ignores them.
+    void checkSpelling() {
+        const std::string text = gtk_entry_get_text(GTK_ENTRY(entry_));
+        const std::string prev = std::move(spellPrev_);
+        spellPrev_ = text;
+        if (spellEditing_) return;
+        clearSpelling();
+        if (!g_config.spellCheck || text.size() != prev.size() + 1) return;
+        // One byte typed: it sits where the old and new text first differ.
+        size_t at = 0;
+        while (at < prev.size() && prev[at] == text[at]) ++at;
+        if (text.compare(at + 1, std::string::npos, prev, at, std::string::npos) != 0) return;
+        const size_t caret = at + 1;
+        if (caret < 2) return;
+        const char boundary = text[caret - 1];
+        if (spellWordChar(boundary)) return;
+        size_t end = caret - 1, start = end;
+        while (start > 0 && spellWordChar(text[start - 1])) --start;
+        // A word glued to the caret on the right is not finished.
+        if (caret < text.size() && spellWordChar(text[caret])) return;
+        const size_t n = end - start;
+        const char *w = text.c_str() + start;
+        if (!spell::shouldCheck(w, n)) return;
+        const spell::Dict &d = spell::english();
+        if (spell::known(d, w, n)) return;
+        char out[spell::kMaxSuggest][spell::kMaxWord + 1];
+        const int got = spell::suggest(d, w, n, out, spell::kMaxSuggest);
+        int shown = 0;
+        for (int i = 0; i < got; ++i) {
+            const std::string repl = out[i];
+            if (text.size() - n + repl.size() > 67) continue;
+            gtk_box_pack_start(GTK_BOX(spellBar_), button(repl, [this, start, n, repl] {
+                std::string t = gtk_entry_get_text(GTK_ENTRY(entry_));
+                if (start + n > t.size()) return hideSpelling();
+                t.replace(start, n, repl);
+                spellEditing_ = true;
+                gtk_entry_set_text(GTK_ENTRY(entry_), t.c_str());
+                spellEditing_ = false;
+                spellPrev_ = t;
+                const glong chars = g_utf8_strlen(t.c_str(), (gssize)(start + repl.size() + 1));
+                gtk_widget_grab_focus(entry_);
+                gtk_editable_set_position(GTK_EDITABLE(entry_), (gint)chars);
+                hideSpelling();
+            }), false, false, 0);
+            ++shown;
+        }
+        if (!shown) return;
+        gtk_widget_show_all(spellBar_);
+        gtk_widget_show(spellBar_);
+    }
+
     void buildQuickMenu() {
         GtkWidget *menu = gtk_menu_new();
         for (size_t i = 0; i < AppConfig::kQuickMsgCount; ++i) {
@@ -406,6 +477,9 @@ private:
     GtkWidget *rightCol_, *narrowBar_, *narrowSep_, *combo_, *pick_;
     bool syncing_ = false;   // rebuilding the drop-down list, not the user picking
     GtkWidget *peerLbl_, *bubbles_, *convScroll_, *hint_, *entry_, *quick_, *count_, *sendBtn_;
+    GtkWidget *spellBar_ = nullptr;
+    std::string spellPrev_;
+    bool spellEditing_ = false;
     std::string peer_;
     bool wide_ = true;
     uint32_t gen_ = ~0u;

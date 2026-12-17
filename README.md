@@ -14,7 +14,7 @@ web page.
   KISS device), the built-in LoRa radio running LoRa APRS, or a KISS TNC over TCP (Direwolf, a network TNC; Tab5
   and CardputerZero) or a serial port (CardputerZero).
 - **Beaconing** from GPS with SmartBeaconing, at a fixed interval, or from a fixed position.
-- **Messaging** with acks and retries, quick messages, favorites and new-message alerts (sound, a blinking light on the Mesh Deck, the keyboard backlight on the T-Deck Plus, T-LoRa Pager and T-Deck Pro).
+- **Messaging** with acks and retries, quick messages, spell suggestions, favorites and new-message alerts (sound, a blinking light on the Mesh Deck, the keyboard backlight on the T-Deck Plus, T-LoRa Pager and T-Deck Pro).
 - **Stations, a live packet monitor and a map** with offline OpenStreetMap tiles and a heat map of activity.
 - **APRS-IS client, iGate (RF → IS and IS → RF messages) and WIDE1-1 digipeater.**
 - **Every setting on the device and on the web:** the device's Settings menu (and the CardputerZero's desktop
@@ -147,4 +147,6 @@ new image is made bootable, so a tampered or corrupt download is never run. The 
 
 GPL-3.0-or-later; see [LICENSE](LICENSE). Board pin maps, bring-up sequences and the OTA design follow
 camillia-mt, and the Mesh Deck keyboard layout comes from the [wadamesh](https://github.com/ALLFATHER-BV/wadamesh)
-MeshCore port; both are GPL-3.0-or-later. Map data © OpenStreetMap contributors.
+MeshCore port; both are GPL-3.0-or-later. The spell-check engine comes from camillia-mt, and its English word list
+(`dict/en.txt`) is derived from [FrequencyWords](https://github.com/hermitdave/FrequencyWords) by Hermit Dave,
+CC-BY-SA-4.0. Map data © OpenStreetMap contributors.

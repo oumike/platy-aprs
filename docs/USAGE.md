@@ -73,7 +73,7 @@ the time.
 | **Status & connection info** | Wi-Fi, IP address, setup AP and its QR code, radio link status. |
 | **Settings** | Everything else (below). |
 
-**Settings** holds: Wi-Fi (on/off, networks, setup access point, hostname; not on the CardputerZero, whose system sets up Wi-Fi) · Quick messages · GPS & beacon (send a beacon,
+**Settings** holds: Wi-Fi (on/off, networks, setup access point, hostname; not on the CardputerZero, whose system sets up Wi-Fi) · Quick messages · Spell check (on/off; see [Messages](#messages)) · GPS & beacon (send a beacon,
 turn the GPS on or off, the beacon source, the fixed position, and the beacon interval and SmartBeaconing values under **Beacon timing**) · Connections (APRS-IS with the iGate and digipeater switches, TNC with its UUIDs under **Advanced**, LoRa with its frequency and modulation, KISS TNC; see below) · System (units, time zone, web admin password, the SD packet log switches, and SD backup and restore) · Screen timeout · At timeout · Brightness (opens a slider: Left/Right or drag it; not on the T-Deck Pro) · Sound and Volume
 (see [Sound](#sound)) · Message light (Mesh Deck, Tanmatsu) or Keyboard blink (T-Deck Plus, T-LoRa Pager, T-Deck Pro), and Light timeout (see [Message light](#message-light)) · Theme (dark or light, applies at once; not on the T-Deck Pro) · Accent color (the button colour: pick Orange, Red, Pink, Purple, Blue, Cyan, Teal, Green, Yellow or Grey from a pop-up of swatches, and button text turns light or dark to suit; or **Custom...** for any hex colour with your choice of white or dark text, as on the web Device tab; not on the T-Deck Pro) · Text size (Small, Medium, Large or X-Large from a pop-up; also on the web Device tab) · Orientation (CrowPanels, Wio Tracker L2 and Tab5: pick Landscape, Landscape 180, Portrait or Portrait 180 from a pop-up; the Tab5 adds **Auto (tilt)**, its default, which turns the screen to match how it is held and keeps the last way up while it lies flat; also on the web Device tab) · Monitor age refresh (opens a slider: how often the Monitor's ages update between packets, 15 s to 30 min; also on the web Device tab) ·
 Firmware update · About · Reboot. Every setting on the web interface can be changed here too, apart from choosing a
@@ -308,6 +308,12 @@ conversation or start a **New message** to a callsign.
 - The list button next to the message box opens your five **quick messages**; picking one fills it in. It
   sits left of the box on touch screens and right of it on the M9, where pressing **Right** with the cursor at
   the end of your text moves to it. Edit them under **Settings → Quick messages** or on the web **Station** tab.
+- **Spell check**: when you finish a word (space or punctuation) that isn't in the built-in English list, a row of
+  up to three fixes appears by the message box. **Tab** or **Down** steps to the next one, **Up** the
+  previous, **Enter** swaps it in, and **Back** or just carrying on typing dismisses it; on touch
+  screens, tap one. Callsigns, all-caps words and anything with digits are never checked. On the desktop app
+  the fixes are buttons above the message box. Turn it off under **Settings → Spell check**, the web
+  **Device** tab, or the desktop app's Appearance settings.
 - Star a conversation to keep it at the top (**Alt+F** on the T-Deck and Mesh Deck keyboards, **Sym+F** on the Pager).
   In an open conversation the star sits right of the callsign; with keys, **Left** from the empty message box
   moves to it.

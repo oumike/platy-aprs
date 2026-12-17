@@ -144,6 +144,7 @@ struct AppConfig {
     LedColor ledColor = LedColor::Blue;   // new-message blink; LED boards only
     uint16_t ledTimeoutSecs = 15;         // stop blinking after this; 0 = never (LED and keyboard)
     bool kbBlink = true;                  // T-Deck keyboard backlight blink, screen off
+    bool spellCheck = true;               // suggest fixes for misspelt words in messages
     bool screenSaver = true;      // at the timeout: screensaver (true) or screen off
     uint16_t monitorAgeSecs = 15; // Monitor: update packet ages this often (15-1800 s)
     bool otaAutoInstall = false;  // install a newer release without asking

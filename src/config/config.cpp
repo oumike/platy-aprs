@@ -230,6 +230,7 @@ void configToJson(const AppConfig &c, JsonObject o) {
     d["ledColor"] = ledColorKey(c.ledColor);
     d["ledTimeoutSecs"] = c.ledTimeoutSecs;
     d["kbBlink"] = c.kbBlink;
+    d["spellCheck"] = c.spellCheck;
     d["otaAutoInstall"] = c.otaAutoInstall;
     d["timezone"] = c.timezone;
     d["adminPasswordSet"] = c.adminPassword.length() > 0;
@@ -438,6 +439,7 @@ String configFromJson(AppConfig &c, JsonObjectConst o) {
                 if (!strcmp(s, ledColorKey((LedColor)i))) c.ledColor = (LedColor)i;
         }
         if (d["kbBlink"].is<bool>()) c.kbBlink = d["kbBlink"].as<bool>();
+        take(d, "spellCheck", c.spellCheck);
         if (d["ledTimeoutSecs"].is<long>()) {
             // Only the offered choices; anything else keeps the current one.
             const long v = d["ledTimeoutSecs"].as<long>();

@@ -26,6 +26,7 @@
 #include "transport/kiss_host.h"
 #endif
 #include "util/geo.h"
+#include "util/spell.h"
 #include "ui/map_view.h"
 #include "aprs/gating.h"
 #include "version.h"
@@ -1540,6 +1541,245 @@ void closeQuickPicker(int pick) {
     s_qm = {};
 }
 
+// ── Spell suggestions ────────────────────────────────────────────────────────
+// camillia-mt's spell row. Finish a word in a message field (a space or
+// punctuation after it) and, if the word is not in the list, a row of what it
+// might have been opens above the field. The word as typed is the first cell,
+// so leaving the row alone changes nothing. Tab, Up/Down (the wheel on the
+// Pager) step through it, swapping the word in place; Enter keeps the choice
+// (untouched, Enter still sends); Back closes it; any other key closes it and
+// does its own job, so typing straight on is never slowed down. Tap a cell to
+// take it. Callsigns (capitals, digits) are never checked.
+
+struct {
+    lv_obj_t *box, *ta;                              // the row, the field it edits
+    lv_obj_t *cells[spell::kMaxSuggest + 1];
+    char opts[spell::kMaxSuggest + 1][spell::kMaxWord + 1];
+    int count, idx;                                  // options (the typed word included), the chosen one
+    uint32_t wordByte, wordChar;                     // where the word starts, in bytes and in characters
+    uint32_t prevLen;                                // ta's byte length last seen
+    bool editing;                                    // our own edit: ignore its VALUE_CHANGED
+} s_spell;
+
+void spellBoxHide() {
+    // Async: a tap on a cell closes the row from the cell's own event.
+    if (s_spell.box) lv_obj_delete_async(s_spell.box);
+    s_spell.box = nullptr;
+    s_spell.count = 0;
+    for (auto &c : s_spell.cells) c = nullptr;
+}
+
+bool spellBoxVisible() { return s_spell.count > 0 && s_spell.box && s_spell.ta; }
+
+void spellBoxHighlight() {
+    for (int i = 0; i < s_spell.count; i++) {
+        lv_obj_t *c = s_spell.cells[i];
+        if (!c) continue;
+        const bool sel = i == s_spell.idx;
+        lv_obj_set_style_bg_opa(c, sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+#if HAS_EINK
+        lv_obj_set_style_bg_color(c, lv_color_black(), 0);
+        lv_obj_set_style_text_color(lv_obj_get_child(c, 0), sel ? lv_color_white() : lv_color_black(), 0);
+#else
+        // The typed word dimmer: it is the "no thanks", not a suggestion.
+        lv_obj_set_style_text_color(lv_obj_get_child(c, 0),
+                                    sel ? s_accentText : i == 0 ? lv_color_hex(0xa7b0bc) : lv_color_white(), 0);
+#endif
+    }
+}
+
+uint32_t spellCursorByte(lv_obj_t *ta, const char *t) {
+    uint32_t chars = lv_textarea_get_cursor_pos(ta), i = 0;
+    while (t[i] && chars > 0) {
+        i++;
+        while (t[i] && ((uint8_t)t[i] & 0xC0) == 0x80) i++;
+        chars--;
+    }
+    return i;
+}
+
+// Swaps the word for option idx. The word sits just behind the space or
+// punctuation that opened the row; if it is no longer there, the row has
+// nothing left to edit.
+void spellReplaceWith(int idx) {
+    if (!spellBoxVisible() || idx == s_spell.idx) return;
+    const char *t = lv_textarea_get_text(s_spell.ta);
+    const char *cur = s_spell.opts[s_spell.idx];
+    const size_t curLen = strlen(cur);
+    if (strlen(t) < s_spell.wordByte + curLen || memcmp(t + s_spell.wordByte, cur, curLen) != 0) {
+        spellBoxHide();
+        return;
+    }
+    const char *next = s_spell.opts[idx];
+    s_spell.editing = true;
+    lv_textarea_set_cursor_pos(s_spell.ta, (int32_t)(s_spell.wordChar + curLen));
+    for (size_t i = 0; i < curLen; i++) lv_textarea_delete_char(s_spell.ta);
+    lv_textarea_add_text(s_spell.ta, next);
+    // Back past the space or punctuation, where the caret was.
+    lv_textarea_set_cursor_pos(s_spell.ta, (int32_t)(s_spell.wordChar + strlen(next) + 1));
+    s_spell.editing = false;
+    s_spell.prevLen = strlen(lv_textarea_get_text(s_spell.ta));
+    s_spell.idx = idx;
+    spellBoxHighlight();
+}
+
+void spellBoxShow(lv_obj_t *ta) {
+    const int pad = 3;
+    s_spell.box = lv_obj_create(lv_layer_top());
+    lv_obj_t *box = s_spell.box;
+    lv_obj_remove_style_all(box);
+    lv_obj_set_scrollable(box, false);
+    lv_obj_set_style_bg_color(box, g_config.theme == UiTheme::Light ? lv_color_hex(0x2a313b) : kBarBg, 0);
+    lv_obj_set_style_border_color(box, kAmber, 0);
+#if HAS_EINK
+    lv_obj_set_style_bg_color(box, lv_color_white(), 0);
+    lv_obj_set_style_border_color(box, lv_color_black(), 0);
+#endif
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(box, 1, 0);
+    lv_obj_set_style_radius(box, 8, 0);
+    lv_obj_set_style_pad_all(box, pad, 0);
+    lv_obj_set_style_pad_column(box, pad, 0);
+    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
+    lv_obj_set_size(box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    for (int i = 0; i < s_spell.count; i++) {
+        lv_obj_t *c = lv_button_create(box);
+        // For tapping and the keys above, never for focus.
+        lv_group_remove_obj(c);
+        lv_obj_set_style_pad_hor(c, 8, 0);
+        lv_obj_set_style_pad_ver(c, 4, 0);
+        lv_obj_set_style_shadow_width(c, 0, 0);
+        lv_obj_set_style_border_width(c, 0, 0);
+        lv_obj_add_event_cb(c, [](lv_event_t *e) {
+            spellReplaceWith((int)(intptr_t)lv_event_get_user_data(e));
+            spellBoxHide();
+        }, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t *l = lv_label_create(c);
+        lv_obj_set_style_text_font(l, uiFont(14), 0);
+        lv_label_set_text(l, s_spell.opts[i]);
+        lv_obj_center(l);
+        s_spell.cells[i] = c;
+    }
+    // Long words on a narrow panel: drop suggestions from the end until the
+    // row fits, keeping the typed word and at least one suggestion.
+    const int32_t dw = lv_display_get_horizontal_resolution(lv_display_get_default());
+    lv_obj_update_layout(box);
+    while (s_spell.count > 2 && lv_obj_get_width(box) > dw - 8) {
+        s_spell.count--;
+        lv_obj_delete(s_spell.cells[s_spell.count]);
+        s_spell.cells[s_spell.count] = nullptr;
+        lv_obj_update_layout(box);
+    }
+    spellBoxHighlight();
+    // Above the field, below it when there is no room under the status bar.
+    lv_area_t fa;
+    lv_obj_get_coords(ta, &fa);
+    const int32_t bh = lv_obj_get_height(box);
+    int32_t y = fa.y1 - bh - 4;
+    if (y < kStatusH) y = fa.y2 + 4;
+    lv_obj_set_pos(box, (dw - lv_obj_get_width(box)) / 2, y);
+    lv_obj_move_foreground(box);
+}
+
+bool spellIsWordChar(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '\''; }
+
+// What ends a word and so gets it checked.
+bool spellIsBoundary(char c) {
+    return c == ' ' || c == ',' || c == '.' || c == '!' || c == '?' || c == ';' || c == ':' || c == ')' || c == '"';
+}
+
+void onSpellFieldChanged(lv_event_t *e) {
+    if (s_spell.editing) return;
+    lv_obj_t *ta = (lv_obj_t *)lv_event_get_target(e);
+    const char *t = lv_textarea_get_text(ta);
+    const uint32_t len = strlen(t);
+    const uint32_t prevLen = ta == s_spell.ta ? s_spell.prevLen : len;
+    s_spell.ta = ta;
+    s_spell.prevLen = len;
+    spellBoxHide();
+    // One byte more than last time: a key typed. A paste, a quick message or a
+    // delete never opens the row.
+    if (len != prevLen + 1 || !g_config.spellCheck) return;
+    const uint32_t cur = spellCursorByte(ta, t);
+    if (cur < 3 || !spellIsBoundary(t[cur - 1])) return;
+    const uint32_t end = cur - 1;
+    uint32_t start = end;
+    while (start > 0 && spellIsWordChar(t[start - 1])) start--;
+    // Only a word that stands on its own: not the tail of a callsign, a number or a URL.
+    if (start > 0 && t[start - 1] != ' ' && t[start - 1] != '(' && t[start - 1] != '"') return;
+    const size_t n = end - start;
+    if (!spell::shouldCheck(t + start, n)) return;
+    const spell::Dict &d = spell::english();
+    if (spell::known(d, t + start, n)) return;
+    const uint32_t t0 = micros();
+    char found[spell::kMaxSuggest][spell::kMaxWord + 1];
+    const int nf = spell::suggest(d, t + start, n, found, spell::kMaxSuggest);
+    Serial.printf("[spell] \"%.*s\": %d suggestion(s) in %lu us\n", (int)n, t + start, nf,
+                  (unsigned long)(micros() - t0));
+    memcpy(s_spell.opts[0], t + start, n);
+    s_spell.opts[0][n] = '\0';
+    s_spell.count = 1;
+    // Only what still fits the field.
+    const uint32_t maxLen = lv_textarea_get_max_length(ta);
+    for (int i = 0; i < nf; i++) {
+        if (maxLen && len - n + strlen(found[i]) > maxLen) continue;
+        memcpy(s_spell.opts[s_spell.count++], found[i], sizeof(found[i]));
+    }
+    if (s_spell.count < 2) {
+        s_spell.count = 0;
+        return;
+    }
+    s_spell.idx = 0;
+    s_spell.wordByte = start;
+    // The word and the character after it are ASCII.
+    s_spell.wordChar = lv_textarea_get_cursor_pos(ta) - (uint32_t)(n + 1);
+    spellBoxShow(ta);
+}
+
+void spellAttach(lv_obj_t *ta) {
+    lv_obj_add_event_cb(ta, onSpellFieldChanged, LV_EVENT_VALUE_CHANGED, nullptr);
+    lv_obj_add_event_cb(ta, [](lv_event_t *e) {
+        lv_obj_t *t = (lv_obj_t *)lv_event_get_target(e);
+        s_spell.ta = t;
+        s_spell.prevLen = strlen(lv_textarea_get_text(t));
+    }, LV_EVENT_FOCUSED, nullptr);
+    lv_obj_add_event_cb(ta, [](lv_event_t *e) {
+        if (lv_event_get_target(e) == s_spell.ta) spellBoxHide();
+    }, LV_EVENT_DEFOCUSED, nullptr);
+    lv_obj_add_event_cb(ta, [](lv_event_t *e) {
+        if (lv_event_get_target(e) != s_spell.ta) return;
+        spellBoxHide();
+        s_spell.ta = nullptr;
+    }, LV_EVENT_DELETE, nullptr);
+}
+
+// Keyboard keys (keys.h codes) while the row is up; true when the key was the row's.
+bool spellHandleKey(uint8_t k) {
+    if (!spellBoxVisible()) return false;
+    const int n = s_spell.count;
+    switch (k) {
+        case RK_TAB:
+        case RK_DOWN:
+            spellReplaceWith((s_spell.idx + 1) % n);
+            return true;
+        case RK_UP:
+            spellReplaceWith((s_spell.idx + n - 1) % n);
+            return true;
+        case RK_ENTER: {
+            // Only when the row has been used. Untouched, Enter still sends.
+            const bool used = s_spell.idx != 0;
+            spellBoxHide();
+            return used;
+        }
+        case RK_BACK:
+            spellBoxHide();
+            return true;
+        default:
+            spellBoxHide();
+            return false;
+    }
+}
+
 // Text input with a quick-message button: on its left on touch boards, on its
 // right on keypad-only ones, where Right at the end of the text moves to it.
 // Touch boards also get a send button on the right; it fires the input's
@@ -1567,6 +1807,7 @@ lv_obj_t *makeMessageInput(lv_obj_t *parent, lv_group_t *grp, const char *placeh
     lv_obj_t *ta = makeInput(row, grp, placeholder, 67);
     lv_obj_set_width(ta, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(ta, 1);
+    spellAttach(ta);
 #if HAS_TOUCH
     // For tapping only: kept out of the focus group so keyboard navigation is unchanged.
     lv_obj_t *send = lv_button_create(row);
@@ -4073,6 +4314,14 @@ void openSettings() {
     addItem(list, grp, LV_SYMBOL_WIFI, "Wi-Fi", [](lv_event_t *) { openWifi(true); });
 #endif
     addItem(list, grp, LV_SYMBOL_EDIT, EL("Quick messages", "Quick msgs"), [](lv_event_t *) { openQuickMsgs(); });
+    lv_obj_t *sp = addItem(list, grp, LV_SYMBOL_OK, "", [](lv_event_t *e) {
+        g_config.spellCheck = !g_config.spellCheck;
+        configSave();
+        lv_label_set_text(lv_obj_get_child((lv_obj_t *)lv_event_get_target(e), 1),
+                          g_config.spellCheck ? EL("Spell check: On", "Spelling: On") : EL("Spell check: Off", "Spelling: Off"));
+    });
+    lv_label_set_text(lv_obj_get_child(sp, 1),
+                      g_config.spellCheck ? EL("Spell check: On", "Spelling: On") : EL("Spell check: Off", "Spelling: Off"));
     addItem(list, grp, LV_SYMBOL_GPS, EL("GPS & beacon", "GPS/beacon"), [](lv_event_t *) { openGps(); });
     addItem(list, grp, LV_SYMBOL_SHUFFLE, "Connections", [](lv_event_t *) { openConnections(); });
     addItem(list, grp, LV_SYMBOL_SETTINGS, "System", [](lv_event_t *) { openSystem(); });
@@ -4516,6 +4765,7 @@ void buildHome() {
 // Runs inside LVGL's indev read; navigation is deferred to uiLoop() so no
 // screen is deleted while LVGL is still processing input for it.
 bool hotkey(uint8_t key) {
+    if (spellHandleKey(key)) return true;
     switch (key) {
         case RK_BACK: s_pendingNav = Nav::Back; return true;
         case RK_HOME: s_pendingNav = Nav::Home; return true;

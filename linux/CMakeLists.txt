@@ -105,8 +105,14 @@ set(PLATY_CORE_SRC
   net/aprs_is.cpp net/web_server.cpp
   services/alerts.cpp services/backup.cpp services/beacon.cpp services/data_store.cpp
   services/favorites.cpp services/messages.cpp services/notify_led.cpp services/router.cpp
-  services/sd_log.cpp transport/kiss_host.cpp transport/lora_aprs.cpp util/geo.cpp)
+  services/sd_log.cpp transport/kiss_host.cpp transport/lora_aprs.cpp util/geo.cpp
+  util/spell.cpp ui/spell_en.cpp)
 list(TRANSFORM PLATY_CORE_SRC PREPEND ${FW}/)
+# The spell check word list, generated from dict/ by tools/gen_spell_dict.py
+# (a PlatformIO pre: script; linux/build.sh runs it on the host).
+if(NOT EXISTS ${FW}/ui/spell_dict_en.h)
+  message(FATAL_ERROR "src/ui/spell_dict_en.h is missing: run python3 tools/gen_spell_dict.py")
+endif()
 # The LVGL UI and the hardware only the LCD app drives.
 set(PLATY_LCD_SRC
   main.cpp hal/display.cpp hal/keyboard.cpp hal/screen.cpp

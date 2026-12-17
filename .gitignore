@@ -5,3 +5,4 @@
 dist/
 ota_signing_key.pem
 linux/build/
+src/ui/spell_dict_en.h
