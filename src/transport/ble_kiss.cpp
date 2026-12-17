@@ -15,6 +15,7 @@ namespace {
 constexpr uint32_t kConnectTimeoutMs = 10000;
 constexpr uint32_t kBackoffMinS = 5;
 constexpr uint32_t kBackoffMaxS = 120;
+constexpr const char *kMobilinkdSvc = "00000001-ba2a-46c9-ae49-01b0961f68bb";
 
 enum : uint32_t {
     CMD_SCAN = 1 << 0,
@@ -214,6 +215,18 @@ void tryConnect() {
         s_client->disconnect();
         scheduleRetry(!svc ? "KISS service not found" : "KISS characteristics not found");
         return;
+    }
+    // Mobilinkd TNCs (BM78) never send if the CCCD is written before an MTU
+    // exchange; their own app always requests the MTU first.
+    if (s_svcUuid.equalsIgnoreCase(kMobilinkdSvc) && s_client->getMTU() <= 23) {
+        if (s_client->exchangeMTU()) {
+            for (uint32_t t0 = millis(); s_client->getMTU() <= 23 && millis() - t0 < 2000;) delay(20);
+        }
+        Serial.printf("[ble] MTU exchange before subscribe -> %u\n", s_client->getMTU());
+        if (!s_client->isConnected()) {
+            scheduleRetry("link lost during MTU exchange");
+            return;
+        }
     }
     s_decoder.reset();
     s_rxSeen = false;
