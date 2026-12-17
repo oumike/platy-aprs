@@ -1758,11 +1758,20 @@ bool spellHandleKey(uint8_t k) {
     if (!spellBoxVisible()) return false;
     const int n = s_spell.count;
     switch (k) {
+        // The row runs left to right, so Left/Right step through it. The
+        // Pager's only arrows are its wheel's Up/Down, so there they do too;
+        // elsewhere Up/Down close the row and act as usual.
         case RK_TAB:
+        case RK_RIGHT:
+#if defined(DEVICE_TLORA_PAGER)
         case RK_DOWN:
+#endif
             spellReplaceWith((s_spell.idx + 1) % n);
             return true;
+        case RK_LEFT:
+#if defined(DEVICE_TLORA_PAGER)
         case RK_UP:
+#endif
             spellReplaceWith((s_spell.idx + n - 1) % n);
             return true;
         case RK_ENTER: {

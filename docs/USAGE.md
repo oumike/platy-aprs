@@ -309,10 +309,10 @@ conversation or start a **New message** to a callsign.
   sits left of the box on touch screens and right of it on the M9, where pressing **Right** with the cursor at
   the end of your text moves to it. Edit them under **Settings → Quick messages** or on the web **Station** tab.
 - **Spell check**: when you finish a word (space or punctuation) that isn't in the built-in English list, a row of
-  up to three fixes appears by the message box. **Tab** or **Down** steps to the next one, **Up** the
-  previous, **Enter** swaps it in, and **Back** or just carrying on typing dismisses it; on touch
-  screens, tap one. Callsigns, all-caps words and anything with digits are never checked. On the desktop app
-  the fixes are buttons above the message box. Turn it off under **Settings → Spell check**, the web
+  up to three fixes appears by the message box. **Right** or **Tab** steps to the next one and **Left**
+  the previous (on the T-LoRa Pager, turn the wheel), **Enter** swaps it in, and **Back** or just carrying on
+  typing dismisses it; on touch screens, tap one. Callsigns, all-caps words and anything with digits are never checked. On the desktop app
+  the fixes are buttons above the message box: click one, or pick with **Left**/**Right** and press **Enter**. Turn it off under **Settings → Spell check**, the web
   **Device** tab, or the desktop app's Appearance settings.
 - Star a conversation to keep it at the top (**Alt+F** on the T-Deck and Mesh Deck keyboards, **Sym+F** on the Pager).
   In an open conversation the star sits right of the callsign; with keys, **Left** from the empty message box

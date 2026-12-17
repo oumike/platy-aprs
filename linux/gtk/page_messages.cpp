@@ -141,6 +141,9 @@ public:
         gtk_entry_set_width_chars(GTK_ENTRY(entry_), 6);
         gtk_entry_set_placeholder_text(GTK_ENTRY(entry_), "Message (67 characters)");
         onActivate(entry_, [this] { send(); });
+        g_signal_connect(entry_, "key-press-event", G_CALLBACK(+[](GtkWidget *, GdkEventKey *e, gpointer p) -> gboolean {
+            return static_cast<MessagesPage *>(p)->spellKey(e->keyval);
+        }), this);
         onChanged(entry_, [this] {
             updateCount();
             checkSpelling();
@@ -369,11 +372,60 @@ private:
 
     static bool spellWordChar(char c) { return isalnum((unsigned char)c) || c == '\'' || (unsigned char)c >= 0x80; }
 
-    void hideSpelling() { gtk_widget_hide(spellBar_); }
+    void hideSpelling() {
+        gtk_widget_hide(spellBar_);
+        spellBtns_.clear();
+        spellOpts_.clear();
+        spellSel_ = -1;
+    }
     void clearSpelling() {
         gtk_container_foreach(GTK_CONTAINER(spellBar_), +[](GtkWidget *c, gpointer) { gtk_widget_destroy(c); },
                               nullptr);
-        gtk_widget_hide(spellBar_);
+        hideSpelling();
+    }
+
+    void applySpelling(size_t start, size_t n, const std::string &repl) {
+        std::string t = gtk_entry_get_text(GTK_ENTRY(entry_));
+        if (start + n > t.size()) return hideSpelling();
+        t.replace(start, n, repl);
+        spellEditing_ = true;
+        gtk_entry_set_text(GTK_ENTRY(entry_), t.c_str());
+        spellEditing_ = false;
+        spellPrev_ = t;
+        const glong chars = g_utf8_strlen(t.c_str(), (gssize)(start + repl.size() + 1));
+        gtk_widget_grab_focus(entry_);
+        gtk_editable_set_position(GTK_EDITABLE(entry_), (gint)chars);
+        hideSpelling();
+    }
+
+    void selectSpelling(int i) {
+        if (spellSel_ >= 0) removeClass(spellBtns_[spellSel_], "accent");
+        spellSel_ = i;
+        addClass(spellBtns_[spellSel_], "accent");
+    }
+
+    // Keys in the message box while suggestions show: Left/Right (or Tab)
+    // pick one, Enter swaps it in. Untouched, Enter still sends.
+    bool spellKey(guint key) {
+        const int n = (int)spellBtns_.size();
+        if (!n || !gtk_widget_get_visible(spellBar_)) return false;
+        switch (key) {
+            case GDK_KEY_Right:
+            case GDK_KEY_Tab:
+                selectSpelling(spellSel_ < 0 ? 0 : (spellSel_ + 1) % n);
+                return true;
+            case GDK_KEY_Left:
+            case GDK_KEY_ISO_Left_Tab:
+                selectSpelling(spellSel_ < 0 ? n - 1 : (spellSel_ + n - 1) % n);
+                return true;
+            case GDK_KEY_Return:
+            case GDK_KEY_KP_Enter:
+                if (spellSel_ < 0) return false;
+                applySpelling(spellStart_, spellLen_, spellOpts_[spellSel_]);
+                return true;
+            default:
+                return false;
+        }
     }
 
     // When a word has just been finished by a space or punctuation and it is
@@ -405,26 +457,18 @@ private:
         if (spell::known(d, w, n)) return;
         char out[spell::kMaxSuggest][spell::kMaxWord + 1];
         const int got = spell::suggest(d, w, n, out, spell::kMaxSuggest);
-        int shown = 0;
+        spellStart_ = start;
+        spellLen_ = n;
         for (int i = 0; i < got; ++i) {
             const std::string repl = out[i];
             if (text.size() - n + repl.size() > 67) continue;
-            gtk_box_pack_start(GTK_BOX(spellBar_), button(repl, [this, start, n, repl] {
-                std::string t = gtk_entry_get_text(GTK_ENTRY(entry_));
-                if (start + n > t.size()) return hideSpelling();
-                t.replace(start, n, repl);
-                spellEditing_ = true;
-                gtk_entry_set_text(GTK_ENTRY(entry_), t.c_str());
-                spellEditing_ = false;
-                spellPrev_ = t;
-                const glong chars = g_utf8_strlen(t.c_str(), (gssize)(start + repl.size() + 1));
-                gtk_widget_grab_focus(entry_);
-                gtk_editable_set_position(GTK_EDITABLE(entry_), (gint)chars);
-                hideSpelling();
-            }), false, false, 0);
-            ++shown;
+            GtkWidget *b = button(repl, [this, start, n, repl] { applySpelling(start, n, repl); });
+            gtk_widget_set_can_focus(b, false);
+            gtk_box_pack_start(GTK_BOX(spellBar_), b, false, false, 0);
+            spellBtns_.push_back(b);
+            spellOpts_.push_back(repl);
         }
-        if (!shown) return;
+        if (spellBtns_.empty()) return;
         gtk_widget_show_all(spellBar_);
         gtk_widget_show(spellBar_);
     }
@@ -478,6 +522,10 @@ private:
     bool syncing_ = false;   // rebuilding the drop-down list, not the user picking
     GtkWidget *peerLbl_, *bubbles_, *convScroll_, *hint_, *entry_, *quick_, *count_, *sendBtn_;
     GtkWidget *spellBar_ = nullptr;
+    std::vector<GtkWidget *> spellBtns_;   // the suggestion buttons, left to right
+    std::vector<std::string> spellOpts_;
+    int spellSel_ = -1;                     // picked with the keys, -1 for none
+    size_t spellStart_ = 0, spellLen_ = 0;  // the word they replace, in bytes
     std::string spellPrev_;
     bool spellEditing_ = false;
     std::string peer_;
