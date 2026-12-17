@@ -70,6 +70,30 @@ const int kLedTimeoutCount = sizeof(kLedTimeoutSecs) / sizeof(kLedTimeoutSecs[0]
 const uint16_t kMonitorAgeSecs[] = {15, 30, 45, 60, 120, 180, 240, 300, 600, 900, 1200, 1500, 1800};
 const int kMonitorAgeCount = sizeof(kMonitorAgeSecs) / sizeof(kMonitorAgeSecs[0]);
 
+const TzPreset kTzPresets[] = {
+    {"US Eastern", "EST5EDT,M3.2.0,M11.1.0"},
+    {"US Central", "CST6CDT,M3.2.0,M11.1.0"},
+    {"US Mountain", "MST7MDT,M3.2.0,M11.1.0"},
+    {"US Arizona", "MST7"},
+    {"US Pacific", "PST8PDT,M3.2.0,M11.1.0"},
+    {"US Alaska", "AKST9AKDT,M3.2.0,M11.1.0"},
+    {"US Hawaii", "HST10"},
+    {"UTC", "UTC0"},
+    {"UK", "GMT0BST,M3.5.0/1,M10.5.0"},
+    {"Central Europe", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Eastern Europe", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+    {"Japan", "JST-9"},
+    {"Australia Eastern", "AEST-10AEDT,M10.1.0,M4.1.0/3"},
+    {"New Zealand", "NZST-12NZDT,M9.5.0,M4.1.0/3"},
+};
+const int kTzPresetCount = sizeof(kTzPresets) / sizeof(kTzPresets[0]);
+
+const char *tzLabel(const String &tz) {
+    for (int i = 0; i < kTzPresetCount; i++)
+        if (tz == kTzPresets[i].tz) return kTzPresets[i].name;
+    return "Custom";
+}
+
 static const char *kPath = "/config.json";
 static const char *kTmpPath = "/config.json.tmp";
 
@@ -197,6 +221,7 @@ void configToJson(const AppConfig &c, JsonObject o) {
     d["monitorAgeSecs"] = c.monitorAgeSecs;
     d["theme"] = c.theme == UiTheme::Light ? "light" : "dark";
     d["orientation"] = orientationKey(c.orientation);
+    d["autoRotate"] = c.autoRotate;
     d["textSize"] = textSizeKey(c.textSize);
     char hex[8];
     snprintf(hex, sizeof(hex), "#%06lx", (unsigned long)(c.accentColor & 0xFFFFFF));
@@ -205,6 +230,7 @@ void configToJson(const AppConfig &c, JsonObject o) {
     d["ledColor"] = ledColorKey(c.ledColor);
     d["ledTimeoutSecs"] = c.ledTimeoutSecs;
     d["kbBlink"] = c.kbBlink;
+    d["spellCheck"] = c.spellCheck;
     d["otaAutoInstall"] = c.otaAutoInstall;
     d["timezone"] = c.timezone;
     d["adminPasswordSet"] = c.adminPassword.length() > 0;
@@ -314,9 +340,11 @@ String configFromJson(AppConfig &c, JsonObjectConst o) {
                    : strcmp(rl, "kissTcp") == 0    ? RfLink::KissTcp
                    : strcmp(rl, "kissSerial") == 0 ? RfLink::KissSerial
                                                    : RfLink::Ble;
-        if (!HAS_BLE && c.rfLink == RfLink::Ble) c.rfLink = RfLink::Lora;
-        if (!HAS_KISS_HOST && (c.rfLink == RfLink::KissTcp || c.rfLink == RfLink::KissSerial))
-            c.rfLink = HAS_BLE ? RfLink::Ble : RfLink::Lora;
+        const RfLink fallback = HAS_BLE ? RfLink::Ble : HAS_LORA ? RfLink::Lora : RfLink::Off;
+        if (!HAS_BLE && c.rfLink == RfLink::Ble) c.rfLink = fallback;
+        if (!HAS_LORA && c.rfLink == RfLink::Lora) c.rfLink = fallback;
+        if (!HAS_KISS_SERIAL && c.rfLink == RfLink::KissSerial) c.rfLink = HAS_KISS_HOST ? RfLink::KissTcp : fallback;
+        if (!HAS_KISS_HOST && c.rfLink == RfLink::KissTcp) c.rfLink = fallback;
     }
     JsonObjectConst lr = o["lora"];
     if (lr) {
@@ -391,6 +419,7 @@ String configFromJson(AppConfig &c, JsonObjectConst o) {
             for (uint8_t i = 0; i < 4; i++)
                 if (!strcmp(d["orientation"].as<const char *>(), orientationKey((Orientation)i))) c.orientation = (Orientation)i;
         }
+        take(d, "autoRotate", c.autoRotate);
         if (d["textSize"].is<const char *>()) {
             for (uint8_t i = 0; i < 4; i++)
                 if (!strcmp(d["textSize"].as<const char *>(), textSizeKey((TextSize)i))) c.textSize = (TextSize)i;
@@ -410,6 +439,7 @@ String configFromJson(AppConfig &c, JsonObjectConst o) {
                 if (!strcmp(s, ledColorKey((LedColor)i))) c.ledColor = (LedColor)i;
         }
         if (d["kbBlink"].is<bool>()) c.kbBlink = d["kbBlink"].as<bool>();
+        take(d, "spellCheck", c.spellCheck);
         if (d["ledTimeoutSecs"].is<long>()) {
             // Only the offered choices; anything else keeps the current one.
             const long v = d["ledTimeoutSecs"].as<long>();

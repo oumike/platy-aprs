@@ -20,6 +20,8 @@
 #define HAS_SCREENSAVER    0
 // The system blanks the screen (the launcher's Settings), so Platy has no timeout.
 #define HAS_SCREEN_TIMEOUT 0
+// The system sets up Wi-Fi (the launcher's Settings or the desktop), so Platy has no Wi-Fi screen.
+#define HAS_WIFI_SETTINGS  0
 
 // The host runs other services; the web config takes an unprivileged port.
 #define WEB_PORT           8073

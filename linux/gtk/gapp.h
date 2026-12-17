@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The desktop app's frame: one window with a header (menu, Back, title,
 // status), a sidebar of sections and a stack of section pages. The sidebar
-// docks when the window is wide and slides over the page when it is narrow,
-// so the same app fits a 320 px panel and a desktop monitor. Pages read the
+// shows icons and names when the window is wide, only icons when it is
+// narrow, and slides over the page from ☰ when it is narrower still, so the
+// same app fits a 320 px panel and a desktop monitor. Pages read the
 // firmware's stores (data_store.h, messages.h …) on the GTK main thread, the
 // same thread that runs the services (main_gtk.cpp).
 #pragma once

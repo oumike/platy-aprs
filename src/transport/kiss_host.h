@@ -5,7 +5,7 @@
 // A KISS TNC reached through the host OS (HAS_KISS_HOST boards): Direwolf's
 // or a network TNC's KISS TCP port, or a serial / USB TNC. Used when
 // g_config.rfLink is KissTcp or KissSerial; it reconnects on its own with a
-// backoff. Implemented in linux/platy/kiss_host_linux.cpp.
+// backoff. Serial TNCs only where HAS_KISS_SERIAL (Linux).
 
 enum class KissHostState : uint8_t { Off, Waiting, Connecting, Connected };
 

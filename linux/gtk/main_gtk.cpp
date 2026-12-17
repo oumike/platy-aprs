@@ -88,16 +88,33 @@ static gboolean onUnixSignal(gpointer) {
     return G_SOURCE_REMOVE;
 }
 
+// The icon for every window, the "already running" dialog included. The
+// package ships no icon theme entry, so it comes from the packaged PNG.
+static void setDefaultIcon() {
+    GdkPixbuf *src = gdk_pixbuf_new_from_file("/usr/share/platy-aprs/platy-aprs.png", nullptr);
+    if (!src) return;
+    GList *icons = nullptr;
+    for (int size : {16, 24, 32, 48, 64, 128})
+        icons = g_list_append(icons, gdk_pixbuf_scale_simple(src, size, size, GDK_INTERP_BILINEAR));
+    gtk_window_set_default_icon_list(icons);
+    g_list_free_full(icons, g_object_unref);
+    g_object_unref(src);
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     czeroSetArgv(argc, argv);
     czeroMkdirs(czeroDataDir());
     signal(SIGPIPE, SIG_IGN);
 
+    // The window class (X11) and app id (Wayland) the desktop matches to the
+    // menu entry, platy-aprs.desktop, for the taskbar's icon.
+    g_set_prgname("platy-aprs");
     if (!gtk_init_check(&argc, &argv)) {
         fprintf(stderr, "[app] no display: the desktop app needs X11 or Wayland\n");
         return 1;
     }
+    setDefaultIcon();
     printf("[app] Platy APRS desktop, data in %s\n", czeroDataDir().c_str());
     // One copy of the services at a time: the LCD app and this one share the
     // data directory, the radio and the web port.

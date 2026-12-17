@@ -1,5 +1,7 @@
 #include "lora_aprs.h"
 
+#include "hal/board_pins.h"
+#if HAS_LORA
 #include <Arduino.h>   // first, so Serial is set up with the real ARDUINO_USB_CDC_ON_BOOT
 // RadioLib #warns about USB CDC debug output whenever CDC is on, even with its
 // debug off; GCC 8 can't silence #warning by pragma, so hide the macro instead.
@@ -8,12 +10,12 @@
 #include <RadioLib.h>
 #pragma pop_macro("ARDUINO_USB_CDC_ON_BOOT")
 #include <SPI.h>
+#endif
 
 #include "aprs/lora_frame.h"
 #include "ax25/ax25.h"
 #include "ble_kiss.h"
 #include "config/config.h"
-#include "hal/board_pins.h"
 #if HAS_KISS_HOST
 #include "kiss_host.h"
 #endif
@@ -27,6 +29,7 @@
 
 LoraAprsTransport g_lora;
 
+#if HAS_LORA
 namespace {
 
 #if LORA_CHIP_LR1110
@@ -336,6 +339,7 @@ void startTx() {
 }
 
 }  // namespace
+#endif  // HAS_LORA
 
 const char *loraStateName(LoraState s) {
     switch (s) {
@@ -355,6 +359,16 @@ PacketTransport &rfLink() {
     return g_ble;
 }
 
+#if !HAS_LORA
+// No radio on this board: never connected; rfLink() never selects it.
+void LoraAprsTransport::begin() {}
+void LoraAprsTransport::reconfigure() {}
+void LoraAprsTransport::loop() {}
+bool LoraAprsTransport::connected() const { return false; }
+bool LoraAprsTransport::sendAx25(const uint8_t *, size_t) { return false; }
+bool LoraAprsTransport::receive(RxFrame &) { return false; }
+LoraStatus LoraAprsTransport::status() const { return LoraStatus{LoraState::Off, "", 0, 0, 0, 0, 0, 0, 0}; }
+#else
 void LoraAprsTransport::begin() { reconfigure(); }
 
 void LoraAprsTransport::reconfigure() { s_wantReconfig = true; }
@@ -419,3 +433,4 @@ bool LoraAprsTransport::receive(RxFrame &out) {
 }
 
 LoraStatus LoraAprsTransport::status() const { return s_status; }
+#endif  // HAS_LORA

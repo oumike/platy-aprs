@@ -19,6 +19,8 @@
 #include <lgfx/v1/platforms/esp32p4/Bus_DSI.hpp>
 #include <lgfx/v1/platforms/esp32p4/Panel_DSI.hpp>
 #include "tanmatsu_coproc.h"
+#elif defined(DEVICE_TAB5)
+#include "tab5_panel.h"
 #elif defined(DEVICE_CARDPUTER_ZERO)
 #include <lgfx/v1/platforms/framebuffer/Panel_fb.hpp>
 #include <dirent.h>
@@ -28,6 +30,9 @@
 
 #ifndef TFT_OFFSET_X
 #define TFT_OFFSET_X 0
+#endif
+#ifndef DISPLAY_SCALE
+#define DISPLAY_SCALE 1   // LVGL draws at 1/DISPLAY_SCALE of the panel's pixels
 #endif
 
 namespace {
@@ -643,6 +648,73 @@ private:
     Light_TanmatsuCoproc _light;
 };
 
+#elif defined(DEVICE_TAB5)
+// The panel's DPI frame buffer written directly (tab5_panel.cpp), with
+// LovyanGFX's calls and its rotations, so the rest of this file and the tilt
+// mapping (tab5_io.cpp) are as for the other boards. Frame (x, y) at rotation r
+// is native (nx, ny): r0 (x, y), r1 (W-1-y, x), r2 (W-1-x, H-1-y), r3 (y, H-1-x).
+class LGFX_Board {
+public:
+    bool init() { return tab5PanelBegin(); }
+    void setRotation(uint8_t r) { _rot = r & 3; }
+    int32_t width() const { return (_rot & 1) ? TAB5_PANEL_H : TAB5_PANEL_W; }
+    int32_t height() const { return (_rot & 1) ? TAB5_PANEL_W : TAB5_PANEL_H; }
+    void setBrightness(uint8_t b) { tab5PanelBacklight(b); }
+    void fillScreen(uint16_t) {
+        uint16_t *fb = tab5PanelFrame();
+        if (!fb) return;
+        memset(fb, 0, (size_t)TAB5_PANEL_W * TAB5_PANEL_H * 2);
+        tab5PanelFlush(0, TAB5_PANEL_H);
+    }
+    void pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const lgfx::rgb565_t *data) {
+        uint16_t *fb = tab5PanelFrame();
+        if (!fb || w <= 0 || h <= 0) return;
+        const uint16_t *src = reinterpret_cast<const uint16_t *>(data);
+        constexpr int W = TAB5_PANEL_W;
+        const ptrdiff_t step = _rot == 0 ? 1 : _rot == 1 ? W : _rot == 2 ? -1 : -W;
+        for (int32_t j = 0; j < h; ++j) {
+            const int32_t fy = y + j;
+            uint16_t *d = fb + native(x, fy);
+            const uint16_t *s = src + (size_t)j * w;
+            if (step == 1) {
+                memcpy(d, s, (size_t)w * 2);
+            } else {
+                for (int32_t i = 0; i < w; ++i, d += step) *d = s[i];
+            }
+        }
+        // The native rows the rectangle covers.
+        const int32_t a = row(x, y), b = row(x + w - 1, y + h - 1);
+        tab5PanelFlush(a < b ? a : b, (a < b ? b : a) + 1);
+    }
+    int getTouch(lgfx::touch_point_t *tp, int) {
+        int16_t nx, ny;
+        if (!tab5TouchRead(nx, ny)) return 0;
+        constexpr int W = TAB5_PANEL_W, H = TAB5_PANEL_H;
+        switch (_rot) {
+            case 1: tp->x = ny; tp->y = W - 1 - nx; break;
+            case 2: tp->x = W - 1 - nx; tp->y = H - 1 - ny; break;
+            case 3: tp->x = H - 1 - ny; tp->y = nx; break;
+            default: tp->x = nx; tp->y = ny; break;
+        }
+        return 1;
+    }
+
+private:
+    uint8_t _rot = 0;
+    size_t native(int32_t fx, int32_t fy) const {
+        constexpr int W = TAB5_PANEL_W, H = TAB5_PANEL_H;
+        switch (_rot) {
+            case 1: return (size_t)fx * W + (W - 1 - fy);
+            case 2: return (size_t)(H - 1 - fy) * W + (W - 1 - fx);
+            case 3: return (size_t)(H - 1 - fx) * W + fy;
+            default: return (size_t)fy * W + fx;
+        }
+    }
+    int32_t row(int32_t fx, int32_t fy) const {
+        return (int32_t)(native(fx, fy) / TAB5_PANEL_W);
+    }
+};
+
 #elif defined(DEVICE_CARDPUTER_ZERO)
 // The kernel drives the ST7789 (panel-mipi-dbi) as a 320x170 RGB565
 // framebuffer; the backlight is its backlight class device. From camillia-mt
@@ -836,10 +908,28 @@ uint8_t panelRotation(uint8_t o) {
 
 constexpr int kBufLines = 30;
 
+#if DISPLAY_SCALE > 1
+uint16_t *s_scaled = nullptr;   // one flushed area at DISPLAY_SCALE, in PSRAM
+#endif
+
 void flushCb(lv_display_t *disp, const lv_area_t *area, uint8_t *px) {
     const int32_t w = lv_area_get_width(area);
     const int32_t h = lv_area_get_height(area);
-#if defined(DEVICE_TANMATSU) || defined(DEVICE_CARDPUTER_ZERO)
+#if DISPLAY_SCALE > 1
+    // Each LVGL pixel becomes a DISPLAY_SCALE square; pushImage rotates it.
+    constexpr int S = DISPLAY_SCALE;
+    const uint16_t *src = reinterpret_cast<const uint16_t *>(px);
+    const int32_t sw = w * S;
+    for (int32_t y = 0; y < h; ++y) {
+        uint16_t *row = s_scaled + (size_t)y * S * sw;
+        for (int32_t x = 0; x < w; ++x) {
+            const uint16_t c = src[y * w + x];
+            for (int k = 0; k < S; ++k) row[x * S + k] = c;
+        }
+        for (int k = 1; k < S; ++k) memcpy(row + (size_t)k * sw, row, sw * sizeof(uint16_t));
+    }
+    lcd.pushImage(area->x1 * S, area->y1 * S, sw, h * S, reinterpret_cast<const lgfx::rgb565_t *>(s_scaled));
+#elif defined(DEVICE_TANMATSU) || defined(DEVICE_CARDPUTER_ZERO)
     // DSI panels and the kernel framebuffer: pushImage applies the rotation there.
     lcd.pushImage(area->x1, area->y1, w, h, reinterpret_cast<const lgfx::rgb565_t *>(px));
 #else
@@ -869,7 +959,7 @@ bool readTouch(lv_point_t &pt) {
 #else
     lgfx::touch_point_t tp;
     if (lcd.getTouch(&tp, 1) <= 0) return false;
-    pt = {tp.x, tp.y};
+    pt = {tp.x / DISPLAY_SCALE, tp.y / DISPLAY_SCALE};
     return true;
 #endif
 }
@@ -961,8 +1051,8 @@ void displayBegin() {
     lv_tick_set_cb(tickCb);
     lv_log_register_print_cb(logCb);
 
-    const int w = lcd.width();
-    const int h = lcd.height();
+    const int w = lcd.width() / DISPLAY_SCALE;
+    const int h = lcd.height() / DISPLAY_SCALE;
     // One buffer: flushCb is done with it before it returns, so a second one
     // would never be drawn into. Sized for the longer side, so a later rotation
     // still fits; fewer lines if internal RAM is short.
@@ -977,6 +1067,13 @@ void displayBegin() {
         Serial.println("[display] no internal RAM for a draw buffer");
         delay(5000);
     }
+#if DISPLAY_SCALE > 1
+    s_scaled = (uint16_t *)heap_caps_malloc(bytes * DISPLAY_SCALE * DISPLAY_SCALE, MALLOC_CAP_SPIRAM);
+    while (!s_scaled) {
+        Serial.println("[display] no PSRAM for the scaled buffer");
+        delay(5000);
+    }
+#endif
 
     lv_display_t *disp = lv_display_create(w, h);
     s_disp = disp;
@@ -992,12 +1089,27 @@ void displayBegin() {
                   LVGL_VERSION_MINOR, LVGL_VERSION_PATCH);
 }
 
+#if defined(DEVICE_TAB5)
+// The backlight only: the ST7123 is TDDI, and in SLPIN its touch stops
+// scanning, so a double tap could no longer wake it (monster-cyberspace).
+static uint8_t s_brightness = 160;
+static bool s_asleep = false;
+void displaySetBrightness(uint8_t level) {
+    s_brightness = level;
+    if (!s_asleep) lcd.setBrightness(level);
+}
+void displaySleep(bool sleep) {
+    s_asleep = sleep;
+    lcd.setBrightness(sleep ? 0 : s_brightness);
+}
+#else
 void displaySetBrightness(uint8_t level) { lcd.setBrightness(level); }
 
 void displaySleep(bool sleep) {
     if (sleep) lcd.sleep();
     else lcd.wakeup();
 }
+#endif
 
 void displayLoop() { lv_timer_handler(); }
 
@@ -1006,8 +1118,9 @@ bool displayCanRotate() { return HAS_ROTATION; }
 void displaySetOrientation(uint8_t o) {
     lcd.setRotation(panelRotation(o));
     lcd.fillScreen(TFT_BLACK);
-    lv_display_set_resolution(s_disp, lcd.width(), lcd.height());
-    Serial.printf("[display] orientation %u: %dx%d\n", o, lcd.width(), lcd.height());
+    lv_display_set_resolution(s_disp, lcd.width() / DISPLAY_SCALE, lcd.height() / DISPLAY_SCALE);
+    Serial.printf("[display] orientation %u: %dx%d\n", o, lcd.width() / DISPLAY_SCALE,
+                  lcd.height() / DISPLAY_SCALE);
 }
 
 void displayScreenChanged() {}

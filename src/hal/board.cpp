@@ -13,6 +13,8 @@
 #elif defined(DEVICE_TANMATSU)
 #include "tanmatsu_coproc.h"
 #include "tanmatsu_lora.h"
+#elif defined(DEVICE_TAB5)
+#include "tab5_io.h"
 #endif
 
 static uint16_t s_battMv = 0;
@@ -135,6 +137,16 @@ void boardBegin() {
     // Wi-Fi, and the LoRa radio is behind it too.
     if (tanmatsuCoprocBegin()) tanmatsuCoprocSetDisplayBacklight(0);   // dark until the panel is up
     tanmatsuHostedBegin();
+#elif defined(DEVICE_TAB5)
+    tab5Begin();
+#endif
+}
+
+int boardTiltOrientation() {
+#if defined(DEVICE_TAB5)
+    return tab5ImuOrientation();
+#else
+    return -1;
 #endif
 }
 
@@ -164,6 +176,11 @@ uint16_t boardBatteryMilliVolts() {
     s_battLastMs = now;
     if (const uint16_t mv = tanmatsuCoprocBatteryMv())
         s_battMv = s_battMv == 0 ? mv : (uint16_t)((s_battMv * 3 + mv) / 4);
+    return s_battMv;
+#elif defined(DEVICE_TAB5)
+    if (s_battLastMs != 0 && now - s_battLastMs < 5000) return s_battMv;
+    s_battLastMs = now | 1;
+    s_battMv = tab5BatteryMv();
     return s_battMv;
 #elif defined(DEVICE_CARDPUTER_ZERO)
     if (s_battMv != 0 && now - s_battLastMs < 5000) return s_battMv;
@@ -232,6 +249,12 @@ int boardBatteryPercent() {
     if (mv >= 4150) return 100;
     if (mv <= 3300) return 0;
     return (int)((mv - 3300) * 100 / (4150 - 3300));
+#elif defined(DEVICE_TAB5)
+    // A 2S pack: per-cell curve on half the pack voltage; none on USB alone.
+    const uint16_t mv = boardBatteryMilliVolts();
+    if (mv == 0) return -1;
+    const int pct = ((int)(mv / 2) - 3300) * 100 / 800;
+    return pct < 0 ? 0 : pct > 100 ? 100 : pct;
 #elif defined(DEVICE_CARDPUTER_ZERO)
     static int pct = -1;
     static uint32_t lastMs = 0;

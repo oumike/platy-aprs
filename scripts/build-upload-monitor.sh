@@ -16,6 +16,7 @@
 #   -l, --tlora-pager      LilyGo T-LoRa Pager
 #   -P, --tdeck-pro        LilyGo T-Deck Pro
 #   -T, --tanmatsu         Nicolai Electronics Tanmatsu (tries its two Espressif USB ports: P4 and C6)
+#   -X, --tab5             M5Stack Tab5
 #   -Z, --cardputer-zero   M5Stack CardputerZero: a Linux app, not firmware. Builds the .deb in
 #                          Docker (linux/build.sh --deb) and installs it over ssh with apt; no monitor.
 #                          With -B, builds only (linux/build.sh).
@@ -58,6 +59,7 @@ env_label() {
 		tlora-pager)    echo "LilyGo T-LoRa Pager" ;;
 		tdeck-pro)      echo "LilyGo T-Deck Pro" ;;
 		tanmatsu)       echo "Nicolai Electronics Tanmatsu" ;;
+		tab5)           echo "M5Stack Tab5" ;;
 		*)              echo "$1" ;;
 	esac
 }
@@ -68,7 +70,7 @@ format_duration() {
 	else printf '%dm %02ds' $((t / 60)) $((t % 60)); fi
 }
 
-usage() { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -81,6 +83,7 @@ while [[ $# -gt 0 ]]; do
 		-l|--tlora-pager)    ENV_NAME="tlora-pager" ;;
 		-P|--tdeck-pro)      ENV_NAME="tdeck-pro" ;;
 		-T|--tanmatsu)       ENV_NAME="tanmatsu" ;;
+		-X|--tab5)           ENV_NAME="tab5" ;;
 		-Z|--cardputer-zero) CARDPUTER_ZERO=true ;;
 		--cz-host)           CZ_HOST="${2:?--cz-host needs a value}"; shift ;;
 		--cz-host=*)         CZ_HOST="${1#--cz-host=}" ;;

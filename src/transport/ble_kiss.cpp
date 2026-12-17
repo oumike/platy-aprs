@@ -4,6 +4,9 @@
 #include <NimBLEDevice.h>
 #include "config/config.h"
 #include "kiss/kiss.h"
+#if defined(DEVICE_TAB5)
+#include "hal/tab5_io.h"
+#endif
 
 BleKissTransport g_ble;
 
@@ -368,6 +371,14 @@ void BleKissTransport::begin() {
     s_mtx = xSemaphoreCreateMutex();
     s_rxQ = xQueueCreate(12, sizeof(RxFrame));
     s_txQ = xQueueCreate(6, sizeof(RxFrame));
+#if defined(DEVICE_TAB5)
+    // The controller is the C6's, over ESP-Hosted: the hosted HCI must be up
+    // before the NimBLE host (esp-nimble-cpp) starts.
+    if (!tab5HostedBleBegin()) {
+        Serial.println("[ble] ESP-Hosted Bluetooth init failed");
+        return;
+    }
+#endif
     NimBLEDevice::init(g_config.hostname.c_str());
     NimBLEDevice::setSecurityAuth(true, false, true);   // just-works bonding when the peer asks
     NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
@@ -425,6 +436,7 @@ void BleKissTransport::disconnect() {
 
 std::vector<BleBond> BleKissTransport::bonds() {
     std::vector<BleBond> r;
+    if (!s_task) return r;   // Bluetooth never came up
     const int n = NimBLEDevice::getNumBonds();
     for (int i = 0; i < n; i++) {
         const NimBLEAddress a = NimBLEDevice::getBondedAddress(i);

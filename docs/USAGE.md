@@ -50,7 +50,7 @@ no web interface or APRS-IS until you turn it back on there. It's only on the de
 itself out.
 
 **Secure the web interface.** Anyone on the same network can open it. Set an admin password on the
-**Device** tab (the username is `admin`).
+**Device** tab, or under **Settings → System → Web password** on the device (the username is `admin`).
 
 ## Getting around
 
@@ -73,10 +73,11 @@ the time.
 | **Status & connection info** | Wi-Fi, IP address, setup AP and its QR code, radio link status. |
 | **Settings** | Everything else (below). |
 
-**Settings** holds: Wi-Fi (on/off, networks, setup access point) · Quick messages · GPS & beacon (send a beacon,
-turn the GPS on or off) · Connections (APRS-IS, TNC, LoRa; see below) · Screen timeout · At timeout · Brightness (opens a slider: Left/Right or drag it; not on the T-Deck Pro) · Sound and Volume
-(see [Sound](#sound)) · Message light (Mesh Deck, Tanmatsu) or Keyboard blink (T-Deck Plus, T-LoRa Pager, T-Deck Pro), and Light timeout (see [Message light](#message-light)) · Theme (dark or light, applies at once; not on the T-Deck Pro) · Accent color (the button colour: pick Orange, Red, Pink, Purple, Blue, Cyan, Teal, Green, Yellow or Grey from a pop-up of swatches; button text turns light or dark to suit; the web Device tab also takes any hex colour, with your choice of light or dark text; not on the T-Deck Pro) · Text size (Small, Medium, Large or X-Large from a pop-up; also on the web Device tab) · Orientation (CrowPanels and Wio Tracker L2: pick Landscape, Landscape 180, Portrait or Portrait 180 from a pop-up; also on the web Device tab) · Monitor age refresh (opens a slider: how often the Monitor's ages update between packets, 15 s to 30 min; also on the web Device tab) · Backup settings to SD card ·
-Firmware update · About · Reboot. On the T-Deck Pro, Settings uses shorter names.
+**Settings** holds: Wi-Fi (on/off, networks, setup access point, hostname; not on the CardputerZero, whose system sets up Wi-Fi) · Quick messages · Spell check (on/off; see [Messages](#messages)) · GPS & beacon (send a beacon,
+turn the GPS on or off, the beacon source, the fixed position, and the beacon interval and SmartBeaconing values under **Beacon timing**) · Connections (APRS-IS with the iGate and digipeater switches, TNC with its UUIDs under **Advanced**, LoRa with its frequency and modulation, KISS TNC; see below) · System (units, time zone, web admin password, the SD packet log switches, and SD backup and restore) · Screen timeout · At timeout · Brightness (opens a slider: Left/Right or drag it; not on the T-Deck Pro) · Sound and Volume
+(see [Sound](#sound)) · Message light (Mesh Deck, Tanmatsu) or Keyboard blink (T-Deck Plus, T-LoRa Pager, T-Deck Pro), and Light timeout (see [Message light](#message-light)) · Theme (dark or light, applies at once; not on the T-Deck Pro) · Accent color (the button colour: pick Orange, Red, Pink, Purple, Blue, Cyan, Teal, Green, Yellow or Grey from a pop-up of swatches, and button text turns light or dark to suit; or **Custom...** for any hex colour with your choice of white or dark text, as on the web Device tab; not on the T-Deck Pro) · Text size (Small, Medium, Large or X-Large from a pop-up; also on the web Device tab) · Orientation (CrowPanels, Wio Tracker L2 and Tab5: pick Landscape, Landscape 180, Portrait or Portrait 180 from a pop-up; the Tab5 adds **Auto (tilt)**, its default, which turns the screen to match how it is held and keeps the last way up while it lies flat; also on the web Device tab) · Monitor age refresh (opens a slider: how often the Monitor's ages update between packets, 15 s to 30 min; also on the web Device tab) ·
+Firmware update · About · Reboot. Every setting on the web interface can be changed here too, apart from choosing a
+TNC by name or address, which is done by scanning under **Connections → TNC**. On the T-Deck Pro, Settings uses shorter names.
 
 The status bar along the top shows your callsign, an unread-message marker, the radio link (Bluetooth icon, or
 `LoRa`), GPS (green with a fix, amber while searching), Wi-Fi (`AP` while the setup network is on), battery and
@@ -205,12 +206,32 @@ board itself.
 | F1 / F2 / F3 / F4 / F5 | Home / Messages / Map / Monitor / Stations |
 | **Alt** + F | Star / unstar the selected conversation |
 
+### M5Stack Tab5
+
+The 5" 1280×720 touch screen is drawn at twice the size of the other touch boards' layouts, so everything is
+finger-sized. Without a keyboard, text fields bring up the on-screen keyboard. **Settings → Orientation** is
+**Auto (tilt)** by default: the screen turns to whichever way up the Tab5 is held, after half a second, and stays
+put while it lies flat; pick a fixed orientation to lock it.
+
+The M5Stack **Tab5 Keyboard** is found at power-on (fit it with the Tab5 off). While it is attached, the screen is
+locked in landscape, upright above the keys, the Orientation setting is hidden and the on-screen keyboard stays
+away. **Aa** tapped is Shift for the next key, tapped twice is Caps Lock (LED lit), held is Shift. **Sym** held, or
+tapped before a key, types the key's second symbol. Esc is Back, the arrows move, and Backspace, Del and the arrows
+repeat when held. **Alt+1** to **Alt+5** jump to Home, Messages, Map, Monitor and Stations; **Alt+F** marks a
+favourite.
+
+The Tab5 has no LoRa radio, GPS or sound: it watches APRS-IS over Wi-Fi and reaches RF through a Bluetooth KISS TNC or a KISS TNC over TCP (see below). The LoRa
+settings are hidden. Set a fixed position for beacons. Its microSD card holds map tiles, the packet log and
+backups. It has no screen button: the screen turns off at the timeout, and a double tap turns it back on.
+
 ## Connecting a radio
 
 The device talks APRS through one RF link at a time: a **Bluetooth KISS TNC** (an external radio or TNC) or the
-board's **built-in LoRa radio**, or neither (the Tanmatsu has no Bluetooth, so only LoRa). **Settings → Connections** lists APRS-IS, TNC and LoRa,
-each with an on/off switch; turning the TNC or LoRa on turns the other off. Pick a connection's name to open its
-settings. The web **Radio** tab has the same choice. The status bar shows which is in use.
+board's **built-in LoRa radio**, a **KISS TNC over TCP or serial** (Tab5 and CardputerZero), or none of them
+(APRS-IS only). The Tanmatsu has no Bluetooth, so only LoRa; the Tab5 has no LoRa. **Settings → Connections** lists
+APRS-IS and the links the board has, each with an on/off switch; turning one radio link on turns the others off.
+Pick a connection's name to open its settings. The web **Radio** tab has the same choice. The status bar shows
+which is in use.
 
 ### Bluetooth KISS TNC
 
@@ -223,7 +244,7 @@ Works with the BTECH/Vero VR-N76 and VR-N7600, Mobilinkd TNC3/TNC4, and any BLE 
    at startup and reconnect when the link drops.
 
 The defaults match the common BLE KISS service (`00000001-ba2a-46c9-ae49-01b0961f68bb`); other UUIDs can be
-set on the Radio tab.
+set on the Radio tab, or under **Settings → Connections → TNC → Advanced (UUIDs)** on the device.
 
 **Receive works but sending fails?** The pairing keys no longer match (typical after erasing either side).
 Delete the pairing with **Remove** under **Settings → Connections → TNC** (or **Paired radios** on the web Radio tab), remove the
@@ -234,9 +255,19 @@ device from the radio's Bluetooth list too, and connect again.
 The defaults follow the usual LoRa APRS convention, so the device works with LoRa APRS iGates and trackers
 straight away: 433.775 MHz, SF12, 125 kHz, CR 4/5, 20 dBm. Frequency (150–960 MHz), spreading factor,
 bandwidth, coding rate and power can be changed on the Radio tab. On the device, **Settings → Connections →
-LoRa** shows the link's status, steps the TX power, and offers to go back to the standard settings if they were
+LoRa** shows the link's status, sets the TX power on a slider, changes the frequency, spreading factor, bandwidth
+and coding rate under **Frequency & modulation**, and offers to go back to the standard settings if they were
 changed. Each board's antenna and RF path are built for
 the band it was sold for; stay in that band.
+
+### KISS TNC over TCP or serial
+
+On the Tab5 and the CardputerZero, the link can be any KISS TNC on the network: Direwolf's KISS TCP port (8001
+by default), a network TNC, or a radio's KISS-over-Wi-Fi port. On the CardputerZero it can also be a serial or USB
+TNC (`/dev/ttyUSB0`, `/dev/ttyACM0`, at the TNC's baud rate). Set it under **Settings → Connections → KISS TNC**
+on the device, or on the web **Radio** tab: host and port, or device and baud rate. The link connects on its own and
+reconnects after a dropped connection, waiting a little longer after each failure (up to a minute); turning the
+switch on again retries at once. The Tab5 needs Wi-Fi for it.
 
 ## Your station and beaconing
 
@@ -250,6 +281,9 @@ comment, and the digipeater path (default `WIDE1-1,WIDE2-1`).
 - **GPS** at a fixed interval (SmartBeaconing off).
 - **Fixed position**: a latitude, longitude and altitude you enter, beaconed at the interval.
 - **Off**.
+
+All of it is also on the device, under **Settings → GPS & beacon**: the beacon source, **Fixed position** (with
+**Use GPS position** to copy the current fix) and **Beacon timing** (interval and SmartBeaconing).
 
 In GPS mode, if the GPS is turned off or not responding (no module fitted), the beacon uses the fixed position instead, when one is set. A working GPS that is still waiting for a fix keeps waiting.
 
@@ -274,7 +308,15 @@ conversation or start a **New message** to a callsign.
 - The list button next to the message box opens your five **quick messages**; picking one fills it in. It
   sits left of the box on touch screens and right of it on the M9, where pressing **Right** with the cursor at
   the end of your text moves to it. Edit them under **Settings → Quick messages** or on the web **Station** tab.
+- **Spell check**: when you finish a word (space or punctuation) that isn't in the built-in English list, a row of
+  up to three fixes appears by the message box. **Right** or **Tab** steps to the next one and **Left**
+  the previous (on the T-LoRa Pager, turn the wheel), **Enter** swaps it in, and **Back** or just carrying on
+  typing dismisses it; on touch screens, tap one. Callsigns, all-caps words and anything with digits are never checked. On the desktop app
+  the fixes are buttons above the message box: click one, or pick with **Left**/**Right** and press **Enter**. Turn it off under **Settings → Spell check**, the web
+  **Device** tab, or the desktop app's Appearance settings.
 - Star a conversation to keep it at the top (**Alt+F** on the T-Deck and Mesh Deck keyboards, **Sym+F** on the Pager).
+  In an open conversation the star sits right of the callsign; with keys, **Left** from the empty message box
+  moves to it.
 - **Mark all as read** and **Delete all messages** sit above New message; deleting asks first and keeps starred
   conversations unless you select **Include starred conversations**.
 - Long-press a conversation for **Mark as read** or **Delete**. With keys, focus it and press **Right**
@@ -285,7 +327,7 @@ Conversations are stored on the SD card (`/platy/messages.json`).
 ## Stations, Monitor and Map
 
 **Stations** lists everyone heard, newest first. Open a station for its details: position, distance and
-bearing from you (when you both have a position), course and speed, comment, path, and when it was heard. Star a station to keep it at the top; favorites are never dropped when the list is full.
+bearing from you (when you both have a position), course and speed, comment, path, and when it was heard. Star a station (the star right of its callsign) to keep it at the top; favorites are never dropped when the list is full.
 
 **Monitor** shows every packet as it arrives or leaves, decoded where possible. Each line starts with **TX**
 for packets you sent (in blue) or **IS** for ones from APRS-IS (in grey), then how long ago; RF lines have no
@@ -311,7 +353,8 @@ looked at work offline.
 ## APRS-IS, iGate and digipeater
 
 APRS-IS is switched on and off under **Settings → Connections** on the device; **APRS-IS** there sets the
-server, port, filter and passcode. Everything else is on the web **APRS-IS** tab:
+server, port, filter and passcode, and has the iGate and digipeater switches below. The same settings are on
+the web **APRS-IS** tab:
 
 - **Connect to APRS-IS when on Wi-Fi**: logs in to `rotate.aprs2.net` (changeable) with the passcode computed
   from your callsign, receives the packets your filter selects (default `m/50`: everything within 50 km), and
@@ -377,6 +420,7 @@ screen ignores touch, except on the CrowPanels, which have no screen button and 
 | T-LoRa Pager | Tap BOOT, or hold the wheel click for 2 s | Hold BOOT, or click the wheel | Keyboard, turning the wheel |
 | T-Deck Pro | Tap the side button | Hold the side button, or double-tap the screensaver | Keyboard, other touches |
 | Tanmatsu | Tap volume down | Hold volume down | Keyboard |
+| Tab5 | Only at the timeout | Double-tap the screen | Other touches |
 
 On the T-Deck Pro's e-paper the screensaver is a still picture rather than the drifting platy, and "screen off"
 turns off the frontlight and stops redrawing; the panel keeps showing its last image.
@@ -400,7 +444,8 @@ multi-firmware installer) is not offered updates; reflash the factory image over
 **Backups** (web **Device** tab): download a backup file, restore one by uploading it, or save backups to the SD
 card (`/platy/backups`) and restore, download or delete them there. Wi-Fi and admin passwords are only included
 if you tick the box; when restoring a backup without them, the current passwords are kept. Restoring reboots
-the device. **Settings → Backup settings to SD card** saves one from the device (without passwords).
+the device. On the device, **Settings → System → Backup settings to SD card** saves one (without passwords), and
+**Restore from SD card** lists the newest backups on the card and restores the one you pick, then reboots.
 
 **Packet log**: with **Log packets to the SD card** on (the default), every packet heard on RF and everything
 sent is appended to `/platy/logs/YYYY-MM-DD.log` (UTC dates; `nodate.log` until the clock is set), one line each:
@@ -410,7 +455,8 @@ sent is appended to `/platy/logs/YYYY-MM-DD.log` (UTC dates; `nodate.log` until 
 ```
 
 `RF<` heard, `RF>` sent, `IS<`/`IS>` APRS-IS (only logged with **Also log packets received from APRS-IS** on).
-Logs can be downloaded or deleted on the Device tab.
+Both switches are also under **Settings → System** on the device. Logs can be downloaded or deleted on the Device
+tab.
 
 The Mesh Deck has no SD card slot, and the CrowPanel 5.0 gives the card's pins to the radio, so neither keeps a
 packet log, map tiles or SD backups. On the CrowPanel 3.5 the
@@ -424,10 +470,10 @@ Open `http://platy-aprs.local`, the device's IP address, or `http://192.168.4.1`
 |---|---|
 | **Station** | Callsign, SSID, symbol, comment, path, quick messages |
 | **Beacon** | Position source, fixed position, interval, SmartBeaconing, GPS power |
-| **Radio** | RF link (Bluetooth TNC or LoRa), TNC scan and pairing, UUIDs, LoRa settings |
+| **Radio** | RF link (Bluetooth TNC, LoRa or KISS TNC, as the board has them), TNC scan and pairing, UUIDs, LoRa settings, KISS TNC host/port or device/baud |
 | **APRS-IS** | Connection, server, passcode, filter, iGate and digipeater |
 | **Wi-Fi** | Network, password, hostname |
-| **Device** | Units, alert sound and volume, message light (Mesh Deck) or keyboard blink (T-Deck Plus, T-LoRa Pager, T-Deck Pro) and its timeout, brightness (not on the T-Deck Pro), screen timeout and screensaver, theme (dark/light; not on the T-Deck Pro), accent color (presets or a custom hex code with light or dark button text; not on the T-Deck Pro), Monitor age refresh, timezone, admin password, firmware update, backups, packet logs, reboot, factory reset |
+| **Device** | Units, alert sound and volume, message light (Mesh Deck) or keyboard blink (T-Deck Plus, T-LoRa Pager, T-Deck Pro) and its timeout, brightness (not on the T-Deck Pro), screen timeout and screensaver, theme (dark/light; not on the T-Deck Pro), accent color (presets or a custom hex code with light or dark button text; not on the T-Deck Pro), orientation (and auto-rotation on the Tab5), Monitor age refresh, timezone, admin password, firmware update, backups, packet logs, reboot, factory reset |
 | **Monitor** | Live packet feed |
 | **Stations** | Heard stations, favorites |
 | **Messages** | Conversations; send messages |

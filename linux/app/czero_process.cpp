@@ -78,17 +78,12 @@ static bool readAll(const std::string &path, std::string &out) {
     return true;
 }
 
-void czeroInstallMenuEntry() {
-    static const char *kPackageEntry = "/usr/share/platy-aprs/platy-aprs.desktop";
-    std::string dir;
-    if (envSet("XDG_DATA_HOME")) dir = getenv("XDG_DATA_HOME");
-    else if (envSet("HOME")) dir = std::string(getenv("HOME")) + "/.local/share";
-    else return;
-    dir += "/applications";
+// Copies a file the package ships into a per-user directory, when it differs.
+// Nothing to copy when run from a build rather than the package.
+static void copyIfChanged(const std::string &src, const std::string &dir, const std::string &name) {
     std::string want, have;
-    // Nothing to copy when run from a build rather than the package.
-    if (!readAll(kPackageEntry, want)) return;
-    const std::string dst = dir + "/platy-aprs.desktop";
+    if (!readAll(src, want)) return;
+    const std::string dst = dir + "/" + name;
     if (readAll(dst, have) && have == want) return;
     if (!czeroMkdirs(dir)) return;
     const std::string tmp = dst + ".tmp";
@@ -97,4 +92,24 @@ void czeroInstallMenuEntry() {
         if (!out || !(out << want) || !out.flush()) return;
     }
     rename(tmp.c_str(), dst.c_str());
+}
+
+static std::string xdgDir(const char *env, const char *fallback) {
+    if (envSet(env)) return getenv(env);
+    if (envSet("HOME")) return std::string(getenv("HOME")) + fallback;
+    return "";
+}
+
+// The menu entry, plus a Radio submenu holding it, merged into the desktop's
+// application menu.
+void czeroInstallMenuEntry() {
+    static const char *kShare = "/usr/share/platy-aprs/";
+    const std::string data = xdgDir("XDG_DATA_HOME", "/.local/share");
+    const std::string config = xdgDir("XDG_CONFIG_HOME", "/.config");
+    if (data.empty() || config.empty()) return;
+    copyIfChanged(std::string(kShare) + "platy-aprs.desktop", data + "/applications", "platy-aprs.desktop");
+    copyIfChanged(std::string(kShare) + "platy-aprs-radio.directory", data + "/desktop-directories",
+                  "platy-aprs-radio.directory");
+    copyIfChanged(std::string(kShare) + "platy-aprs-radio.menu", config + "/menus/applications-merged",
+                  "platy-aprs-radio.menu");
 }

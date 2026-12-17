@@ -105,8 +105,14 @@ set(PLATY_CORE_SRC
   net/aprs_is.cpp net/web_server.cpp
   services/alerts.cpp services/backup.cpp services/beacon.cpp services/data_store.cpp
   services/favorites.cpp services/messages.cpp services/notify_led.cpp services/router.cpp
-  services/sd_log.cpp transport/lora_aprs.cpp util/geo.cpp)
+  services/sd_log.cpp transport/kiss_host.cpp transport/lora_aprs.cpp util/geo.cpp
+  util/spell.cpp ui/spell_en.cpp)
 list(TRANSFORM PLATY_CORE_SRC PREPEND ${FW}/)
+# The spell check word list, generated from dict/ by tools/gen_spell_dict.py
+# (a PlatformIO pre: script; linux/build.sh runs it on the host).
+if(NOT EXISTS ${FW}/ui/spell_dict_en.h)
+  message(FATAL_ERROR "src/ui/spell_dict_en.h is missing: run python3 tools/gen_spell_dict.py")
+endif()
 # The LVGL UI and the hardware only the LCD app drives.
 set(PLATY_LCD_SRC
   main.cpp hal/display.cpp hal/keyboard.cpp hal/screen.cpp
@@ -169,10 +175,11 @@ endif()
 install(PROGRAMS install/platy-aprs-launch DESTINATION share/APPLaunch/bin)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/platy-aprs.desktop DESTINATION share/APPLaunch/applications)
 install(FILES install/platy-aprs.png DESTINATION share/APPLaunch/share/images)
-# The desktop menu entry and its icon. The store allows no files in
-# usr/share/applications, so the app copies the entry into
-# ~/.local/share/applications at each start (app/czero_process.cpp).
+# The desktop menu entry, its icon and a Radio submenu for it. The store
+# allows no files in usr/share/applications or /etc, so the app copies them
+# into ~/.local/share and ~/.config/menus at each start (app/czero_process.cpp).
 install(FILES install/platy-aprs-desktop.desktop DESTINATION share/platy-aprs RENAME platy-aprs.desktop)
+install(FILES install/platy-aprs-radio.menu install/platy-aprs-radio.directory DESTINATION share/platy-aprs)
 install(FILES install/platy-aprs.png DESTINATION share/platy-aprs)
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../LICENSE DESTINATION share/doc/platy-aprs RENAME copyright)
 set(CPACK_GENERATOR DEB)
