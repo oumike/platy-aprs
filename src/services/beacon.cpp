@@ -38,11 +38,12 @@ aprs::SmartBeaconParams params() {
 
 bool fixedSet() { return g_config.fixedLat != 0 || g_config.fixedLon != 0; }
 
-// GPS mode falls back to the fixed position when the receiver is turned off or
-// not sending anything (no module fitted). A short grace after boot lets it start.
+// GPS mode falls back to the fixed position while there is no fix: receiver
+// off, not sending (no module fitted) or still searching. A short grace after
+// boot lets a working receiver get its first fix.
 bool gpsFallback(const GpsFix &f) {
     if (g_config.beaconMode != BeaconMode::Gps || !fixedSet()) return false;
-    return !f.enabled || (!f.alive && millis() > 15000);
+    return !f.enabled || (!f.valid && millis() > 15000);
 }
 
 bool useSmart() { return g_config.beaconMode == BeaconMode::Gps && g_config.smart.enabled && !gpsFallback(gpsFix()); }

@@ -285,7 +285,7 @@ comment, and the digipeater path (default `WIDE1-1,WIDE2-1`).
 All of it is also on the device, under **Settings → GPS & beacon**: the beacon source, **Fixed position** (with
 **Use GPS position** to copy the current fix) and **Beacon timing** (interval and SmartBeaconing).
 
-In GPS mode, if the GPS is turned off or not responding (no module fitted), the beacon uses the fixed position instead, when one is set. A working GPS that is still waiting for a fix keeps waiting.
+In GPS mode, while there is no GPS fix (the GPS is turned off, not responding, or still searching), the beacon uses the fixed position instead, when one is set. Once the GPS has a fix, beacons use it again.
 
 Beacons go out once a callsign is set and the radio link (or APRS-IS) is up. **Send beacon now** is on the home
 screen, under **Settings → GPS & beacon**, and on the Beacon tab. To avoid flooding the channel, no beacon
