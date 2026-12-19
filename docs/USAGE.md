@@ -250,6 +250,11 @@ set on the Radio tab, or under **Settings → Connections → TNC → Advanced (
 Delete the pairing with **Remove** under **Settings → Connections → TNC** (or **Paired radios** on the web Radio tab), remove the
 device from the radio's Bluetooth list too, and connect again.
 
+**CardputerZero: `connect failed (br-connection-refused)`?** Some radios (the VR-N7600) advertise as if they also
+take classic Bluetooth, so BlueZ tries a classic link first and the radio refuses it. Let Platy ask BlueZ for a
+Bluetooth LE link by enabling BlueZ's experimental D-Bus features: set `Experimental = true` under `[General]` in
+`/etc/bluetooth/main.conf`, then `sudo systemctl restart bluetooth`.
+
 ### LoRa APRS
 
 The defaults follow the usual LoRa APRS convention, so the device works with LoRa APRS iGates and trackers

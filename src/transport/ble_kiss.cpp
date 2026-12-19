@@ -241,8 +241,9 @@ void tryConnect() {
         scheduleRetry("subscribe failed");
         return;
     }
-    // Prefer acknowledged writes so the radio confirms each KISS frame.
-    s_writeNoRsp = !wr->canWrite() && wr->canWriteNoResponse();
+    // Prefer write-without-response, as Mobilinkd's own app does: the VR-N7600
+    // doesn't answer acknowledged writes, and the stalled ATT request drops the link.
+    s_writeNoRsp = wr->canWriteNoResponse() || !wr->canWrite();
     Serial.printf("[ble] write char props: write=%d noRsp=%d -> %s\n", wr->canWrite(), wr->canWriteNoResponse(),
                   s_writeNoRsp ? "no-response" : "with-response");
     s_writeChr = wr;
