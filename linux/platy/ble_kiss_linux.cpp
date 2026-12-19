@@ -420,6 +420,22 @@ bool subscribe() {
     return true;
 }
 
+// Radios such as the VR-N7600 accept a central they don't know only while in
+// pairing mode, so bond on the first connection: later reconnects then work
+// without it. A failed bond (TNC without pairing) leaves the link as it was.
+void bondIfNeeded() {
+    if (!getBoolProp(s_devPath, "org.bluez.Device1", "Paired")) {
+        String err;
+        GVariant *r = call(s_devPath, "org.bluez.Device1", "Pair", nullptr, nullptr, &err, 30000);
+        if (r) g_variant_unref(r);
+        Serial.printf("[ble] pairing %s%s\n", r ? "ok" : "failed: ", r ? "" : err.c_str());
+        if (!r) return;
+    }
+    GVariant *r = call(s_devPath, "org.freedesktop.DBus.Properties", "Set",
+                       g_variant_new("(ssv)", "org.bluez.Device1", "Trusted", g_variant_new_boolean(TRUE)), nullptr);
+    if (r) g_variant_unref(r);
+}
+
 void tryConnect() {
     setState(BleState::Connecting);
     Serial.printf("[ble] connecting to %s (%s type %u)\n", s_cfg.name.c_str(), s_cfg.addr.c_str(), s_cfg.addrType);
@@ -471,6 +487,7 @@ void tryConnect() {
         }
         delay(100);
     }
+    bondIfNeeded();
     bool canNotify = false, canWrite = false, canWriteNoRsp = false;
     if (!findCharacteristics(canNotify, canWrite, canWriteNoRsp)) {
         dropLink();
