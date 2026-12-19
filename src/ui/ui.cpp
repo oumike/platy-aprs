@@ -346,6 +346,21 @@ lv_obj_t *newScreen(const char *title, lv_group_t **grpOut) {
         lv_obj_set_style_text_font(t, uiFont(16), 0);
     }
     *grpOut = lv_group_create();
+    // Text above the first focusable item (a title, a status label) is never
+    // focused, so scroll-on-focus alone can't bring it back into view: when
+    // the focused item still fits with the screen scrolled to the top, go there.
+    lv_group_set_focus_cb(*grpOut, [](lv_group_t *g) {
+        lv_obj_t *f = lv_group_get_focused(g);
+        if (!f) return;
+        lv_obj_t *scr = lv_obj_get_screen(f);
+        if (lv_obj_get_scroll_y(scr) <= 0) return;
+        lv_obj_update_layout(scr);
+        lv_area_t a;
+        lv_obj_get_coords(f, &a);
+        const int32_t bottom = a.y2 + lv_obj_get_scroll_y(scr);   // as if scrolled to the top
+        if (bottom <= lv_obj_get_height(scr) - lv_obj_get_style_pad_bottom(scr, LV_PART_MAIN))
+            lv_obj_scroll_to_y(scr, 0, LV_ANIM_OFF);
+    });
     return scr;
 }
 
