@@ -149,7 +149,8 @@ beacons) and no battery. The build is for V1.2 and later boards; a V1.0 board ne
 There is no touch screen: the scroll wheel steps through the controls in order (and changes the value of a
 slider or list being edited). It scrolls long text too: a box of details scrolls before the wheel moves past
 it, and at the first or last control the screen scrolls to anything beyond it. A click selects (sent when you let go). **Backspace** outside a text field
-goes back. The screen is 480×222.
+goes back. Hold **Shift** or **Sym** while turning the wheel to move left and right instead, which pans the
+map sideways. The screen is 480×222.
 
 | Keys | Gives |
 |---|---|

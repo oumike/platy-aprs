@@ -9,3 +9,7 @@ bool pagerKeyboardBegin();           // matrix setup; true when the controller a
 // Drains the controller's event FIFO and writes the keys pressed (ASCII or
 // keys.h codes, modifiers applied) to out; returns how many.
 int pagerKeyboardScan(uint8_t *out, int max);
+// Shift or Sym held down (the wheel then moves left/right). Turning the wheel
+// with one held uses it up, so the next key isn't shifted.
+bool pagerModifierHeld();
+void pagerModifierUsed();
