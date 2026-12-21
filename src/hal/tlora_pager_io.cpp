@@ -69,6 +69,7 @@ constexpr uint32_t kModTimeoutMs = 1500;
 constexpr uint8_t kModShift = 1, kModSym = 2;
 uint8_t s_mod = 0;
 uint32_t s_modMs = 0;
+uint8_t s_modHeld = 0;   // Shift/Sym physically down, for Shift/Sym + wheel
 
 // Plain and Sym per key number - 1 (camillia-mt's map). Shift capitalises
 // letters. Sym+Backspace is Back and Sym+Space is Home: the keyboard has no
@@ -176,8 +177,13 @@ bool pagerKeyboardBegin() {
     }
     i2cWrite1(KB_I2C_ADDR, kTcaIntStat, 0x03);
     s_mod = 0;
+    s_modHeld = 0;
     return true;
 }
+
+bool pagerModifierHeld() { return s_modHeld != 0; }
+
+void pagerModifierUsed() { s_mod = 0; }
 
 int pagerKeyboardScan(uint8_t *out, int max) {
     int n = 0;
@@ -191,8 +197,14 @@ int pagerKeyboardScan(uint8_t *out, int max) {
         for (uint8_t i = 0; i < count; i++) {
             const uint8_t ev = i2cRead1(KB_I2C_ADDR, kTcaKeyEventA);   // FIFO head, pops
             if (ev == 0) break;
+            const uint8_t key = (uint8_t)(ev & 0x7F);
+            const uint8_t held = key == kKeySym ? kModSym : key == kKeyShift ? kModShift : 0;
+            if (held) {
+                if (ev & 0x80) s_modHeld |= held;
+                else s_modHeld &= (uint8_t)~held;
+            }
             if (!(ev & 0x80)) continue;   // releases never reach the modifier state
-            const uint8_t k = translate((uint8_t)(ev & 0x7F), now);
+            const uint8_t k = translate(key, now);
             if (k && n < max) out[n++] = k;
         }
     }

@@ -149,7 +149,8 @@ beacons) and no battery. The build is for V1.2 and later boards; a V1.0 board ne
 There is no touch screen: the scroll wheel steps through the controls in order (and changes the value of a
 slider or list being edited). It scrolls long text too: a box of details scrolls before the wheel moves past
 it, and at the first or last control the screen scrolls to anything beyond it. A click selects (sent when you let go). **Backspace** outside a text field
-goes back. The screen is 480×222.
+goes back. Hold **Shift** or **Sym** while turning the wheel to move left and right instead, which pans the
+map sideways. The screen is 480×222.
 
 | Keys | Gives |
 |---|---|
@@ -249,6 +250,11 @@ set on the Radio tab, or under **Settings → Connections → TNC → Advanced (
 **Receive works but sending fails?** The pairing keys no longer match (typical after erasing either side).
 Delete the pairing with **Remove** under **Settings → Connections → TNC** (or **Paired radios** on the web Radio tab), remove the
 device from the radio's Bluetooth list too, and connect again.
+
+**CardputerZero: `connect failed (br-connection-refused)`?** Some radios (the VR-N7600) advertise as if they also
+take classic Bluetooth, so BlueZ tries a classic link first and the radio refuses it. Let Platy ask BlueZ for a
+Bluetooth LE link by enabling BlueZ's experimental D-Bus features: set `Experimental = true` under `[General]` in
+`/etc/bluetooth/main.conf`, then `sudo systemctl restart bluetooth`.
 
 ### LoRa APRS
 

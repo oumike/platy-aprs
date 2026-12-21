@@ -420,6 +420,22 @@ bool subscribe() {
     return true;
 }
 
+// Radios such as the VR-N7600 accept a central they don't know only while in
+// pairing mode, so bond on the first connection: later reconnects then work
+// without it. A failed bond (TNC without pairing) leaves the link as it was.
+void bondIfNeeded() {
+    if (!getBoolProp(s_devPath, "org.bluez.Device1", "Paired")) {
+        String err;
+        GVariant *r = call(s_devPath, "org.bluez.Device1", "Pair", nullptr, nullptr, &err, 30000);
+        if (r) g_variant_unref(r);
+        Serial.printf("[ble] pairing %s%s\n", r ? "ok" : "failed: ", r ? "" : err.c_str());
+        if (!r) return;
+    }
+    GVariant *r = call(s_devPath, "org.freedesktop.DBus.Properties", "Set",
+                       g_variant_new("(ssv)", "org.bluez.Device1", "Trusted", g_variant_new_boolean(TRUE)), nullptr);
+    if (r) g_variant_unref(r);
+}
+
 void tryConnect() {
     setState(BleState::Connecting);
     Serial.printf("[ble] connecting to %s (%s type %u)\n", s_cfg.name.c_str(), s_cfg.addr.c_str(), s_cfg.addrType);
@@ -443,10 +459,22 @@ void tryConnect() {
         }
         g_variant_unref(known);
     }
+    // KISS runs over GATT, so the link must be LE. Radios such as the VR-N7600
+    // advertise without the "BR/EDR not supported" flag, so BlueZ treats them as
+    // dual-mode and tries a classic link first, which the radio refuses
+    // (br-connection-refused). PreferredBearer (BlueZ 5.80+) only exists when
+    // bluetoothd runs with Experimental = true in /etc/bluetooth/main.conf.
     String err;
-    GVariant *r = call(s_devPath, "org.bluez.Device1", "Connect", nullptr, nullptr, &err);
+    GVariant *r = call(s_devPath, "org.freedesktop.DBus.Properties", "Set",
+                       g_variant_new("(ssv)", "org.bluez.Device1", "PreferredBearer", g_variant_new_string("le")),
+                       nullptr, &err);
+    if (r) g_variant_unref(r);
+    const bool preferLe = r != nullptr;
+    r = call(s_devPath, "org.bluez.Device1", "Connect", nullptr, nullptr, &err);
     if (!r) {
-        scheduleRetry("connect failed (" + err + ")");
+        String why = "connect failed (" + err + ")";
+        if (err.startsWith("br-") && !preferLe) why += "; classic BT tried, see USAGE.md";
+        scheduleRetry(why);
         return;
     }
     g_variant_unref(r);
@@ -459,6 +487,7 @@ void tryConnect() {
         }
         delay(100);
     }
+    bondIfNeeded();
     bool canNotify = false, canWrite = false, canWriteNoRsp = false;
     if (!findCharacteristics(canNotify, canWrite, canWriteNoRsp)) {
         dropLink();
@@ -475,8 +504,9 @@ void tryConnect() {
         scheduleRetry("subscribe failed");
         return;
     }
-    // Prefer acknowledged writes so the radio confirms each KISS frame.
-    s_writeNoRsp = !canWrite && canWriteNoRsp;
+    // Prefer write-without-response, as Mobilinkd's own app does: the VR-N7600
+    // doesn't answer acknowledged writes, and the stalled ATT request drops the link.
+    s_writeNoRsp = canWriteNoRsp || !canWrite;
     Serial.printf("[ble] write char props: write=%d noRsp=%d -> %s\n", canWrite, canWriteNoRsp,
                   s_writeNoRsp ? "no-response" : "with-response");
     s_linked = true;

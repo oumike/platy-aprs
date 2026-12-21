@@ -863,7 +863,11 @@ void hwPoll(uint32_t now) {
     interrupts();
     if (steps) s_lastRotMs = now;
     // A positive count moves down lists and text (confirmed on hardware).
-    for (int16_t i = 0; i < abs(steps); i++) input(steps > 0 ? RK_DOWN : RK_UP);
+    // With Shift or Sym held it moves right/left instead (pans the map sideways).
+    const bool sideways = steps && pagerModifierHeld();
+    if (sideways) pagerModifierUsed();
+    for (int16_t i = 0; i < abs(steps); i++)
+        input(sideways ? (steps > 0 ? RK_RIGHT : RK_LEFT) : (steps > 0 ? RK_DOWN : RK_UP));
     // The click works as the T-Deck's trackball click: it wakes the screen,
     // holding it 2 s puts the screen to sleep, so Enter goes out on release.
     // Clicks right after turning the wheel are its detents chattering.
