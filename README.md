@@ -14,7 +14,7 @@ web page.
   KISS device), the built-in LoRa radio running LoRa APRS, or a KISS TNC over TCP (Direwolf, a network TNC; Tab5
   and CardputerZero) or a serial port (CardputerZero).
 - **Beaconing** from GPS with SmartBeaconing, at a fixed interval, or from a fixed position.
-- **Messaging** with acks and retries, quick messages, spell suggestions, favorites and new-message alerts (sound, a blinking light on the Mesh Deck, the keyboard backlight on the T-Deck Plus, T-LoRa Pager and T-Deck Pro).
+- **Messaging** with acks and retries, quick messages, spell suggestions, favorites and new-message alerts (sound, a blinking light on the Mesh Deck and vibration with its LoRa Pager, the keyboard backlight on the T-Deck Plus, T-LoRa Pager and T-Deck Pro).
 - **Stations, a live packet monitor and a map** with offline OpenStreetMap tiles and a heat map of activity.
 - **APRS-IS client, iGate (RF → IS and IS → RF messages) and WIDE1-1 digipeater.**
 - **Every setting on the device and on the web:** the device's Settings menu (and the CardputerZero's desktop
@@ -39,8 +39,8 @@ web page.
 | M5Stack CardputerZero (Linux) | SX1262 (Cap LoRa-1262) | Keyboard; GTK desktop app | `linux/build.sh` |
 
 The CrowPanels aside, all have GPS; on the 3.5 it is an optional module on its UART connector, and the 5.0 has
-none. Neither CrowPanel has a battery. The Mesh Deck and CrowPanel 5.0 have no usable SD card, so they keep no map
-tile cache, packet log or SD backups. The T-Deck Plus and Mesh Deck builds are newer and less tested than the
+none. Neither CrowPanel has a battery. The Mesh Deck has an SD card and sound only with a LoRa Pager fitted, and the
+CrowPanel 5.0 has no usable SD card, so without one they keep no map tile cache, packet log or SD backups. The T-Deck Plus and Mesh Deck builds are newer and less tested than the
 others, and the CrowPanel, T-LoRa Pager, T-Deck Pro and Tanmatsu builds have not been tested on hardware yet.
 The Tanmatsu (ESP32-P4) has no Bluetooth, so it uses its LoRa radio rather than a TNC, and no GPS.
 The Tab5 (ESP32-P4, 5" 1280×720) has no LoRa radio or GPS: it is an APRS-IS monitor and messaging station, and
