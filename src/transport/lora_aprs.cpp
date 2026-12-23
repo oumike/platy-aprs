@@ -20,6 +20,8 @@
 #include "kiss_host.h"
 #endif
 #include "services/data_store.h"
+#include "hal/mesh_deck_pager.h"
+#include "util/lora_power.h"
 #if LORA_CHIP_TANMATSU
 #include "hal/tanmatsu_lora.h"
 #elif defined(DEVICE_CARDPUTER_ZERO)
@@ -126,37 +128,6 @@ void stopRadio() {
     s_rxHead = s_rxTail = s_txHead = s_txTail = 0;
 }
 
-#if defined(DEVICE_MESH_DECK)
-// LoRa Junior (Ra-01SH, crystal) or LoRa Pager / Pager 1W (E22, TCXO)? Tried
-// once: begin() with the Pager's TCXO voltage. RadioLib falls back to the
-// crystal and zeroes tcxoVoltage when no TCXO starts, so only a module that
-// keeps the voltage is a Pager.
-bool meshDeckPager(const AppConfig &c) {
-    static int8_t pager = -1;
-    if (pager >= 0) return pager == 1;
-    // The Pager's microSD shares the radio's SPI bus: deselect it and clock it
-    // so a card a warm reset left mid-reply lets go of MISO. IO39 is
-    // unconnected on the Junior.
-    pinMode(MD_PAGER_SD_CS, OUTPUT);
-    digitalWrite(MD_PAGER_SD_CS, HIGH);
-    pinMode(PIN_LORA_CS, OUTPUT);
-    digitalWrite(PIN_LORA_CS, HIGH);
-    SPI.beginTransaction(SPISettings(400000, MSBFIRST, SPI_MODE0));
-    for (int i = 0; i < 10; i++) SPI.transfer(0xFF);
-    SPI.endTransaction();
-    s_radio->reset();
-    const int st = s_radio->begin(c.loraFreqMhz, c.loraBwKhz, c.loraSf, c.loraCr, kSyncWord, 2,
-                                  kPreamble, MD_PAGER_TCXO_V);
-    pager = (st == RADIOLIB_ERR_NONE && s_radio->tcxoVoltage > 0.0f) ? 1 : 0;
-    s_radio->reset();
-    if (pager) s_radio->setRfSwitchPins(MD_PAGER_RXEN, RADIOLIB_NC);
-    else pinMode(MD_PAGER_SD_CS, INPUT);   // Junior: leave IO39 alone
-    Serial.printf("[lora] Mesh Deck module: %s (probe %d)\n",
-                  pager ? "LoRa Pager / Pager 1W (TCXO E22)" : "LoRa Junior (crystal)", st);
-    return pager == 1;
-}
-#endif
-
 bool startRadio() {
     const AppConfig &c = g_config;
     if (!s_radio) {
@@ -185,10 +156,16 @@ bool startRadio() {
     }
     float tcxoV = LORA_TCXO_V;
 #if defined(DEVICE_MESH_DECK)
-    if (meshDeckPager(c)) tcxoV = MD_PAGER_TCXO_V;
+    if (meshDeckPagerProbe()) {
+        tcxoV = MD_PAGER_TCXO_V;
+        // E22 RXEN: RadioLib drives it high while receiving; DIO2 drives TXEN.
+        s_radio->setRfSwitchPins(MD_PAGER_RXEN, RADIOLIB_NC);
+    }
 #endif
+    const bool pager1w = meshDeckPagerPresent() && c.pager1w;
+    const int8_t chipDbm = loraChipDbm(c.loraPowerDbm, pager1w, c.pagerHighPower);
     s_radio->reset();
-    int st = s_radio->begin(c.loraFreqMhz, c.loraBwKhz, c.loraSf, c.loraCr, kSyncWord, c.loraPowerDbm,
+    int st = s_radio->begin(c.loraFreqMhz, c.loraBwKhz, c.loraSf, c.loraCr, kSyncWord, chipDbm,
                             kPreamble, tcxoV);
     if (st != RADIOLIB_ERR_NONE) {
         fail("radio init failed", st);
@@ -212,7 +189,7 @@ bool startRadio() {
     s_radio->setCurrentLimit(140);
     s_radio->setDio1Action(onIrq);
 #endif
-    s_radio->setOutputPower(c.loraPowerDbm);
+    s_radio->setOutputPower(chipDbm);
     s_radio->setCRC(2);
     s_radio->setRxBoostedGainMode(true);
     s_active = true;
@@ -220,8 +197,8 @@ bool startRadio() {
     s_status.freqMhz = c.loraFreqMhz;
     if (armRx() != RADIOLIB_ERR_NONE) return false;
     s_retryDelayMs = 0;
-    Serial.printf("[lora] ready %.3f MHz SF%u BW%.1f CR4/%u %d dBm\n", c.loraFreqMhz, c.loraSf,
-                  c.loraBwKhz, c.loraCr, c.loraPowerDbm);
+    Serial.printf("[lora] ready %.3f MHz SF%u BW%.1f CR4/%u %d dBm (chip %d dBm)\n", c.loraFreqMhz, c.loraSf,
+                  c.loraBwKhz, c.loraCr, loraOutputDbm(chipDbm, pager1w), chipDbm);
     return true;
 }
 

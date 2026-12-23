@@ -7,6 +7,7 @@
 #include "hal/keyboard.h"
 #include "hal/gps.h"
 #include "hal/sd_card.h"
+#include "hal/mesh_deck_pager.h"
 #include "services/alerts.h"
 #include "services/beacon.h"
 #include "services/messages.h"
@@ -39,6 +40,7 @@ void setup() {
     screenBegin();
     uiShowSplash();
     keyboardBegin();
+    meshDeckPagerProbe();   // the Pager's SD slot and buzzer depend on it
     sdBegin();
     routerBegin();
     messagesBegin();
