@@ -20,6 +20,8 @@
 #include "kiss_host.h"
 #endif
 #include "services/data_store.h"
+#include "hal/mesh_deck_pager.h"
+#include "util/lora_power.h"
 #if LORA_CHIP_TANMATSU
 #include "hal/tanmatsu_lora.h"
 #elif defined(DEVICE_CARDPUTER_ZERO)
@@ -152,9 +154,19 @@ bool startRadio() {
                                        (uint32_t)PIN_LORA_RST, (uint32_t)PIN_LORA_BUSY));
 #endif
     }
+    float tcxoV = LORA_TCXO_V;
+#if defined(DEVICE_MESH_DECK)
+    if (meshDeckPagerProbe()) {
+        tcxoV = MD_PAGER_TCXO_V;
+        // E22 RXEN: RadioLib drives it high while receiving; DIO2 drives TXEN.
+        s_radio->setRfSwitchPins(MD_PAGER_RXEN, RADIOLIB_NC);
+    }
+#endif
+    const bool pager1w = meshDeckPagerPresent() && c.pager1w;
+    const int8_t chipDbm = loraChipDbm(c.loraPowerDbm, pager1w, c.pagerHighPower);
     s_radio->reset();
-    int st = s_radio->begin(c.loraFreqMhz, c.loraBwKhz, c.loraSf, c.loraCr, kSyncWord, c.loraPowerDbm,
-                            kPreamble, LORA_TCXO_V);
+    int st = s_radio->begin(c.loraFreqMhz, c.loraBwKhz, c.loraSf, c.loraCr, kSyncWord, chipDbm,
+                            kPreamble, tcxoV);
     if (st != RADIOLIB_ERR_NONE) {
         fail("radio init failed", st);
         return false;
@@ -177,7 +189,7 @@ bool startRadio() {
     s_radio->setCurrentLimit(140);
     s_radio->setDio1Action(onIrq);
 #endif
-    s_radio->setOutputPower(c.loraPowerDbm);
+    s_radio->setOutputPower(chipDbm);
     s_radio->setCRC(2);
     s_radio->setRxBoostedGainMode(true);
     s_active = true;
@@ -185,8 +197,8 @@ bool startRadio() {
     s_status.freqMhz = c.loraFreqMhz;
     if (armRx() != RADIOLIB_ERR_NONE) return false;
     s_retryDelayMs = 0;
-    Serial.printf("[lora] ready %.3f MHz SF%u BW%.1f CR4/%u %d dBm\n", c.loraFreqMhz, c.loraSf,
-                  c.loraBwKhz, c.loraCr, c.loraPowerDbm);
+    Serial.printf("[lora] ready %.3f MHz SF%u BW%.1f CR4/%u %d dBm (chip %d dBm)\n", c.loraFreqMhz, c.loraSf,
+                  c.loraBwKhz, c.loraCr, loraOutputDbm(chipDbm, pager1w), chipDbm);
     return true;
 }
 

@@ -1,15 +1,16 @@
 #pragma once
 // Attaky Mesh Deck 1.0 — ESP32-S3-WROOM-1U-N16R8, 2.0" ST7789 240x320 on its
 // own SPI bus, FT6636 touch, AW9523 expander (d-pad, touch reset, RGB LED),
-// Ra-01SH SX1262 (crystal, no TCXO), ATGM336H GPS, MAX17048 fuel gauge, no SD,
+// Ra-01SH SX1262 (LoRa Junior; or the LoRa Pager / Pager 1W E22, see below),
+// ATGM336H GPS, MAX17048 fuel gauge, no SD,
 // 48-key keyboard module (two AW9523 matrices).
 // Source: camillia-mt src/hal/hw_mesh_deck.h (pins hardware-verified there).
 
 #define BOARD_NAME         "Mesh Deck"
 #define HAS_TOUCH          1
 #define HAS_KEYBOARD       1    // keyboard module: no on-screen keyboard
-#define HAS_BUZZER         0
-#define HAS_SD_CARD        0
+#define HAS_BUZZER         1    // Pager only: audio.cpp asks meshDeckPagerPresent()
+#define HAS_SD_CARD        1    // Pager only: sd_card.cpp asks meshDeckPagerPresent()
 #define HAS_NOTIFY_LED     1    // RGB LEDs: front (0x59 P10-12) and each keyboard half
 #define LORA_CHIP_SX1262   1
 #define SD_USE_MMC         0
@@ -35,6 +36,23 @@
 #define PIN_LORA_DIO1      21
 #define PIN_LORA_BUSY      16
 #define LORA_TCXO_V        0.0f   // plain crystal: DIO3 must not power a TCXO
+
+// LoRa Pager / Pager 1W expansion: swaps the Ra-01SH for an EByte E22
+// (E22-900M22S, or E22-900M30S with an external PA on the 1W), both TCXO
+// SX1262s on the same SPI pins. One build covers both: lora_aprs.cpp probes for
+// the TCXO at first start (as camillia-mt's meshDeckProbePager()).
+#define MD_PAGER_TCXO_V    1.8f
+#define MD_PAGER_RXEN      15     // E22 RXEN, high = receive; TXEN is DIO2
+#define MD_PAGER_SD_CS     39     // Pager microSD on the radio's SPI bus
+#define MD_PAGER_1W_GAIN_DB 8     // E22-900M30S PA: output is about chip dBm + this
+
+// sd_card.cpp's names for the Pager's slot. Only touched when a Pager was found.
+#define PIN_SD_CS          MD_PAGER_SD_CS
+#define PIN_SPI_SCK        PIN_LORA_SCK
+#define PIN_SPI_MISO       PIN_LORA_MISO
+#define PIN_SPI_MOSI       PIN_LORA_MOSI
+#define PIN_BUZZER         40     // Pager piezo
+#define MD_PAGER_MOTOR_BIT (1u << 4)   // Pager vibration motor: expander 0x59 P14, high = on
 
 // Main I2C: touch, AW9523 expanders, fuel gauge.
 #define PIN_I2C_SDA        2

@@ -10,3 +10,6 @@ void alertPlay(Alert a);
 void alertPreview(AlertSound style);
 const char *alertSoundLabel(AlertSound s);   // "Default", "Chirpy", ...
 void alertsLoop();   // call from loop()
+// Vibration on new messages: only a Mesh Deck with a LoRa Pager has a motor.
+bool alertVibratePresent();
+void alertVibratePreview();   // one buzz pattern, regardless of the setting

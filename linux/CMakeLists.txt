@@ -105,7 +105,7 @@ set(PLATY_CORE_SRC
   net/aprs_is.cpp net/web_server.cpp
   services/alerts.cpp services/backup.cpp services/beacon.cpp services/data_store.cpp
   services/favorites.cpp services/messages.cpp services/notify_led.cpp services/router.cpp
-  services/sd_log.cpp transport/kiss_host.cpp transport/lora_aprs.cpp util/geo.cpp
+  services/sd_log.cpp transport/kiss_host.cpp transport/lora_aprs.cpp util/geo.cpp util/lora_power.cpp
   util/spell.cpp ui/spell_en.cpp)
 list(TRANSFORM PLATY_CORE_SRC PREPEND ${FW}/)
 # The spell check word list, generated from dict/ by tools/gen_spell_dict.py
