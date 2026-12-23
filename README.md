@@ -29,7 +29,7 @@ web page.
 | Elecrow ThinkNode M9 | LR1110 | Keypad, d-pad | `m9` |
 | Seeed Wio Tracker L2 | SX1262 | Touch, buttons | `wio-tracker-l2` |
 | LilyGo T-Deck Plus | SX1262 | Keyboard, trackball, touch | `tdeck-plus` |
-| Attaky Mesh Deck | SX1262 | Keyboard module, d-pad, touch | `mesh-deck` |
+| Attaky Mesh Deck (LoRa Junior, Pager or Pager 1W) | SX1262 | Keyboard module, d-pad, touch | `mesh-deck` |
 | Elecrow CrowPanel Advance 3.5 | SX1262 (expansion module) | Touch | `crowpanel-35` |
 | Elecrow CrowPanel Advance 5.0 | SX1262 (wireless module) | Touch | `crowpanel-50` |
 | LilyGo T-LoRa Pager | SX1262 | Keyboard, scroll wheel | `tlora-pager` |

@@ -115,6 +115,10 @@ for the home screen). The top **Wake** button turns the screen off and on (see
 The keyboard module types, the d-pad moves, **Select** confirms (hold it to go back), and the touch screen works
 everywhere. There is no on-screen keyboard on this board.
 
+The same `mesh-deck` build runs the LoRa Junior, LoRa Pager and LoRa Pager 1W modules: it checks which is fitted at
+startup. The Pager 1W adds about 8 dB to the LoRa power setting (22 dBm gives roughly 1 W), so set it lower if
+you don't need the full output. The Pager's SD card, buzzer and vibration motor are not used yet.
+
 | Keys | Gives |
 |---|---|
 | Letters, digits, `,` `.`, Space | As labelled |

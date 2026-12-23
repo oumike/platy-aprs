@@ -10,7 +10,8 @@
 #   -9, --m9               Elecrow ThinkNode M9
 #   -w, --wio-tracker-l2   Seeed Wio Tracker L2
 #   -t, --tdeck-plus       LilyGo T-Deck Plus
-#   -m, --mesh-deck        Attaky Mesh Deck (left halted after upload: power-cycle it)
+#   -m, --mesh-deck, --attaky  Attaky Mesh Deck: LoRa Junior, Pager or Pager 1W (left halted
+#                          after upload: power-cycle it)
 #   -3, --crowpanel-35     Elecrow CrowPanel Advance 3.5
 #   -5, --crowpanel-50     Elecrow CrowPanel Advance 5.0
 #   -l, --tlora-pager      LilyGo T-LoRa Pager
@@ -70,14 +71,14 @@ format_duration() {
 	else printf '%dm %02ds' $((t / 60)) $((t % 60)); fi
 }
 
-usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		-9|--m9)             ENV_NAME="m9" ;;
 		-w|--wio-tracker-l2) ENV_NAME="wio-tracker-l2" ;;
 		-t|--tdeck-plus)     ENV_NAME="tdeck-plus" ;;
-		-m|--mesh-deck)      ENV_NAME="mesh-deck" ;;
+		-m|--mesh-deck|--attaky) ENV_NAME="mesh-deck" ;;
 		-3|--crowpanel-35)   ENV_NAME="crowpanel-35" ;;
 		-5|--crowpanel-50)   ENV_NAME="crowpanel-50" ;;
 		-l|--tlora-pager)    ENV_NAME="tlora-pager" ;;

@@ -1,7 +1,8 @@
 #pragma once
 // Attaky Mesh Deck 1.0 — ESP32-S3-WROOM-1U-N16R8, 2.0" ST7789 240x320 on its
 // own SPI bus, FT6636 touch, AW9523 expander (d-pad, touch reset, RGB LED),
-// Ra-01SH SX1262 (crystal, no TCXO), ATGM336H GPS, MAX17048 fuel gauge, no SD,
+// Ra-01SH SX1262 (LoRa Junior; or the LoRa Pager / Pager 1W E22, see below),
+// ATGM336H GPS, MAX17048 fuel gauge, no SD,
 // 48-key keyboard module (two AW9523 matrices).
 // Source: camillia-mt src/hal/hw_mesh_deck.h (pins hardware-verified there).
 
@@ -35,6 +36,15 @@
 #define PIN_LORA_DIO1      21
 #define PIN_LORA_BUSY      16
 #define LORA_TCXO_V        0.0f   // plain crystal: DIO3 must not power a TCXO
+
+// LoRa Pager / Pager 1W expansion: swaps the Ra-01SH for an EByte E22
+// (E22-900M22S, or E22-900M30S with an external PA on the 1W), both TCXO
+// SX1262s on the same SPI pins. One build covers both: lora_aprs.cpp probes for
+// the TCXO at first start (as camillia-mt's meshDeckProbePager()).
+#define MD_PAGER_TCXO_V    1.8f
+#define MD_PAGER_RXEN      15     // E22 RXEN, high = receive; TXEN is DIO2
+#define MD_PAGER_SD_CS     39     // Pager microSD on the radio's SPI bus: kept deselected
+#define MD_PAGER_1W_GAIN_DB 8     // E22-900M30S PA: output is about chip dBm + this
 
 // Main I2C: touch, AW9523 expanders, fuel gauge.
 #define PIN_I2C_SDA        2
