@@ -9,6 +9,7 @@
 #include "hal/screen.h"
 #include "hal/sd_card.h"
 #include "hal/gps.h"
+#include "services/alerts.h"
 #include "services/backup.h"
 #include "services/beacon.h"
 #include "services/favorites.h"
@@ -23,6 +24,7 @@
 #include "transport/kiss_host.h"
 #endif
 #include "util/geo.h"
+#include "hal/mesh_deck_pager.h"
 #include "aprs/gating.h"
 #include "net/wifi_manager.h"
 #include "net/aprs_is.h"
@@ -186,6 +188,8 @@ void handleGetConfig() {
     JsonObject caps = doc["caps"].to<JsonObject>();
     caps["sound"] = audioPresent();
     caps["volume"] = audioHasVolume();
+    caps["vibrate"] = alertVibratePresent();
+    caps["pager"] = meshDeckPagerPresent();
     caps["led"] = notifyLedPresent();
     caps["kbBlink"] = notifyKbBlinkPresent();
     caps["orientation"] = displayCanRotate();
@@ -233,7 +237,8 @@ void handlePostConfig() {
                             next.rfLink != g_config.rfLink;
     const bool loraChanged = next.rfLink != g_config.rfLink || next.loraFreqMhz != g_config.loraFreqMhz ||
                              next.loraSf != g_config.loraSf || next.loraBwKhz != g_config.loraBwKhz ||
-                             next.loraCr != g_config.loraCr || next.loraPowerDbm != g_config.loraPowerDbm;
+                             next.loraCr != g_config.loraCr || next.loraPowerDbm != g_config.loraPowerDbm ||
+                             next.pager1w != g_config.pager1w || next.pagerHighPower != g_config.pagerHighPower;
     std::swap(g_config, next);
     if (!configSave()) {
         std::swap(g_config, next);   // all or nothing
