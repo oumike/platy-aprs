@@ -10,7 +10,7 @@
 #define HAS_TOUCH          1
 #define HAS_KEYBOARD       1    // keyboard module: no on-screen keyboard
 #define HAS_BUZZER         0
-#define HAS_SD_CARD        0
+#define HAS_SD_CARD        1    // Pager only: sd_card.cpp asks meshDeckPagerPresent()
 #define HAS_NOTIFY_LED     1    // RGB LEDs: front (0x59 P10-12) and each keyboard half
 #define LORA_CHIP_SX1262   1
 #define SD_USE_MMC         0
@@ -43,8 +43,14 @@
 // the TCXO at first start (as camillia-mt's meshDeckProbePager()).
 #define MD_PAGER_TCXO_V    1.8f
 #define MD_PAGER_RXEN      15     // E22 RXEN, high = receive; TXEN is DIO2
-#define MD_PAGER_SD_CS     39     // Pager microSD on the radio's SPI bus: kept deselected
+#define MD_PAGER_SD_CS     39     // Pager microSD on the radio's SPI bus
 #define MD_PAGER_1W_GAIN_DB 8     // E22-900M30S PA: output is about chip dBm + this
+
+// sd_card.cpp's names for the Pager's slot. Only touched when a Pager was found.
+#define PIN_SD_CS          MD_PAGER_SD_CS
+#define PIN_SPI_SCK        PIN_LORA_SCK
+#define PIN_SPI_MISO       PIN_LORA_MISO
+#define PIN_SPI_MOSI       PIN_LORA_MOSI
 
 // Main I2C: touch, AW9523 expanders, fuel gauge.
 #define PIN_I2C_SDA        2
