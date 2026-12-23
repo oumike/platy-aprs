@@ -52,6 +52,7 @@
 #define PIN_SPI_MISO       PIN_LORA_MISO
 #define PIN_SPI_MOSI       PIN_LORA_MOSI
 #define PIN_BUZZER         40     // Pager piezo
+#define MD_PAGER_MOTOR_BIT (1u << 4)   // Pager vibration motor: expander 0x59 P14, high = on
 
 // Main I2C: touch, AW9523 expanders, fuel gauge.
 #define PIN_I2C_SDA        2
