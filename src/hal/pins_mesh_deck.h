@@ -2,8 +2,8 @@
 // Attaky Mesh Deck 1.0 — ESP32-S3-WROOM-1U-N16R8, 2.0" ST7789 240x320 on its
 // own SPI bus, FT6636 touch, AW9523 expander (d-pad, touch reset, RGB LED),
 // Ra-01SH SX1262 (LoRa Junior; or the LoRa Pager / Pager 1W E22, see below),
-// ATGM336H GPS, MAX17048 fuel gauge, no SD,
-// 48-key keyboard module (two AW9523 matrices).
+// ATGM336H GPS, MAX17048 fuel gauge, 48-key keyboard module (two AW9523
+// matrices). No SD slot or buzzer unless a LoRa Pager is fitted.
 // Source: camillia-mt src/hal/hw_mesh_deck.h (pins hardware-verified there).
 
 #define BOARD_NAME         "Mesh Deck"
@@ -27,7 +27,7 @@
 #define TFT_ROTATION       3    // panel is mounted 180 degrees from the usual landscape
 #define TFT_BL_PWM_CH      7
 
-// Ra-01SH (SX1262) on its own SPI pins.
+// LoRa radio (Ra-01SH on the Junior, E22 on a Pager) on its own SPI pins.
 #define PIN_LORA_SCK       5
 #define PIN_LORA_MISO      7
 #define PIN_LORA_MOSI      6
@@ -39,14 +39,17 @@
 
 // LoRa Pager / Pager 1W expansion: swaps the Ra-01SH for an EByte E22
 // (E22-900M22S, or E22-900M30S with an external PA on the 1W), both TCXO
-// SX1262s on the same SPI pins. One build covers both: lora_aprs.cpp probes for
-// the TCXO at first start (as camillia-mt's meshDeckProbePager()).
+// SX1262s on the same SPI pins. One build covers all three: setup() calls
+// meshDeckPagerProbe() (hal/mesh_deck_pager.cpp) before sdBegin() to look for
+// the TCXO, as camillia-mt's meshDeckProbePager(). The 1W's PA gain is in
+// util/lora_power.h.
 #define MD_PAGER_TCXO_V    1.8f
 #define MD_PAGER_RXEN      15     // E22 RXEN, high = receive; TXEN is DIO2
 #define MD_PAGER_SD_CS     39     // Pager microSD on the radio's SPI bus
-#define MD_PAGER_1W_GAIN_DB 8     // E22-900M30S PA: output is about chip dBm + this
 
 // sd_card.cpp's names for the Pager's slot. Only touched when a Pager was found.
+// The card and the radio share the SPI object with no lock, so both must only be
+// used from the main loop (as now: the map's tile task only fetches and decodes).
 #define PIN_SD_CS          MD_PAGER_SD_CS
 #define PIN_SPI_SCK        PIN_LORA_SCK
 #define PIN_SPI_MISO       PIN_LORA_MISO
