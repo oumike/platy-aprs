@@ -1,6 +1,7 @@
 #include "board_pins.h"
 #if defined(DEVICE_MESH_DECK)
 #include "mesh_deck_io.h"
+#include "mesh_deck_pager.h"
 #include "keys.h"
 #include <Arduino.h>
 #include <Wire.h>
@@ -303,6 +304,21 @@ void meshDeckSetLed(bool r, bool g, bool b) {
     s_kbLed = (uint8_t)(kP1LedOff & ~((r ? 0x80u : 0u) | (g ? 0x40u : 0u) | (b ? 0x20u : 0u)));
     for (uint8_t h = 0; h < 2; h++)
         if (s_kbReady[h]) writeReg(kKbAddr[h], kAwOutput1, kP1Rows | s_kbLed);
+}
+
+void meshDeckSetMotor(bool on) {
+    if (!s_expander || !meshDeckPagerPresent()) return;
+    // Port 1 also holds the LED (P10-12) and the touch reset (P13): change P14 only.
+    static bool configured = false;
+    uint8_t out = 0;
+    if (!readRegs(MD_EXPANDER_ADDR, kAwOutput1, &out, 1)) return;
+    out = on ? (uint8_t)(out | MD_PAGER_MOTOR_BIT) : (uint8_t)(out & ~MD_PAGER_MOTOR_BIT);
+    writeReg(MD_EXPANDER_ADDR, kAwOutput1, out);
+    if (!configured) {
+        uint8_t cfg = 0xFF;
+        if (readRegs(MD_EXPANDER_ADDR, kAwConfig1, &cfg, 1))
+            configured = writeReg(MD_EXPANDER_ADDR, kAwConfig1, (uint8_t)(cfg & ~MD_PAGER_MOTOR_BIT));
+    }
 }
 
 int meshDeckKeyboardScan(uint8_t *out, int max) {

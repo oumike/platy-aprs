@@ -75,7 +75,7 @@ the time.
 
 **Settings** holds: Wi-Fi (on/off, networks, setup access point, hostname; not on the CardputerZero, whose system sets up Wi-Fi) · Quick messages · Spell check (on/off; see [Messages](#messages)) · GPS & beacon (send a beacon,
 turn the GPS on or off, the beacon source, the fixed position, and the beacon interval and SmartBeaconing values under **Beacon timing**) · Connections (APRS-IS with the iGate and digipeater switches, TNC with its UUIDs under **Advanced**, LoRa with its frequency and modulation, KISS TNC; see below) · System (units, time zone, web admin password, the SD packet log switches, and SD backup and restore) · Screen timeout · At timeout · Brightness (opens a slider: Left/Right or drag it; not on the T-Deck Pro) · Sound and Volume
-(see [Sound](#sound)) · Message light (Mesh Deck, Tanmatsu) or Keyboard blink (T-Deck Plus, T-LoRa Pager, T-Deck Pro), and Light timeout (see [Message light](#message-light)) · Theme (dark or light, applies at once; not on the T-Deck Pro) · Accent color (the button colour: pick Orange, Red, Pink, Purple, Blue, Cyan, Teal, Green, Yellow or Grey from a pop-up of swatches, and button text turns light or dark to suit; or **Custom...** for any hex colour with your choice of white or dark text, as on the web Device tab; not on the T-Deck Pro) · Text size (Small, Medium, Large or X-Large from a pop-up; also on the web Device tab) · Orientation (CrowPanels, Wio Tracker L2 and Tab5: pick Landscape, Landscape 180, Portrait or Portrait 180 from a pop-up; the Tab5 adds **Auto (tilt)**, its default, which turns the screen to match how it is held and keeps the last way up while it lies flat; also on the web Device tab) · Monitor age refresh (opens a slider: how often the Monitor's ages update between packets, 15 s to 30 min; also on the web Device tab) ·
+(see [Sound](#sound)) · Vibrate (Mesh Deck with a LoRa Pager; see [Attaky Mesh Deck](#attaky-mesh-deck)) · Message light (Mesh Deck, Tanmatsu) or Keyboard blink (T-Deck Plus, T-LoRa Pager, T-Deck Pro), and Light timeout (see [Message light](#message-light)) · Theme (dark or light, applies at once; not on the T-Deck Pro) · Accent color (the button colour: pick Orange, Red, Pink, Purple, Blue, Cyan, Teal, Green, Yellow or Grey from a pop-up of swatches, and button text turns light or dark to suit; or **Custom...** for any hex colour with your choice of white or dark text, as on the web Device tab; not on the T-Deck Pro) · Text size (Small, Medium, Large or X-Large from a pop-up; also on the web Device tab) · Orientation (CrowPanels, Wio Tracker L2 and Tab5: pick Landscape, Landscape 180, Portrait or Portrait 180 from a pop-up; the Tab5 adds **Auto (tilt)**, its default, which turns the screen to match how it is held and keeps the last way up while it lies flat; also on the web Device tab) · Monitor age refresh (opens a slider: how often the Monitor's ages update between packets, 15 s to 30 min; also on the web Device tab) ·
 Firmware update · About · Reboot. Every setting on the web interface can be changed here too, apart from choosing a
 TNC by name or address, which is done by scanning under **Connections → TNC**. On the T-Deck Pro, Settings uses shorter names.
 
@@ -114,6 +114,17 @@ for the home screen). The top **Wake** button turns the screen off and on (see
 
 The keyboard module types, the d-pad moves, **Select** confirms (hold it to go back), and the touch screen works
 everywhere. There is no on-screen keyboard on this board.
+
+The same `mesh-deck` build runs the LoRa Junior, LoRa Pager and LoRa Pager 1W modules: it checks which is fitted at
+startup. A Pager also brings its microSD slot (see [Backup, restore and the packet log](#backup-restore-and-the-packet-log)), its buzzer (see [Sound](#sound)) and its
+vibration motor: **Settings → Vibrate** (on by default, also on the web **Device** tab) buzzes for new messages,
+even with the sound off.
+
+The two Pagers look the same to the device, so on a 1W set **Settings → Connections → LoRa → LoRa module** to
+**Pager 1W** (or **LoRa module** on the web **Radio** tab). The 1W's amplifier adds about 8 dB, so its TX power
+slider becomes a single **High power** switch: **Off** (the default) transmits at about 22 dBm, the standard
+Pager's power, and **On** at about 30 dBm (1 W). Neither the module nor High power settings appear with a LoRa
+Junior.
 
 | Keys | Gives |
 |---|---|
@@ -261,7 +272,7 @@ Bluetooth LE link by enabling BlueZ's experimental D-Bus features: set `Experime
 The defaults follow the usual LoRa APRS convention, so the device works with LoRa APRS iGates and trackers
 straight away: 433.775 MHz, SF12, 125 kHz, CR 4/5, 20 dBm. Frequency (150–960 MHz), spreading factor,
 bandwidth, coding rate and power can be changed on the Radio tab. On the device, **Settings → Connections →
-LoRa** shows the link's status, sets the TX power on a slider, changes the frequency, spreading factor, bandwidth
+LoRa** shows the link's status, sets the TX power on a slider (a High power switch on a Mesh Deck with a Pager 1W; see [Attaky Mesh Deck](#attaky-mesh-deck)), changes the frequency, spreading factor, bandwidth
 and coding rate under **Frequency & modulation**, and offers to go back to the standard settings if they were
 changed. Each board's antenna and RF path are built for
 the band it was sold for; stay in that band.
@@ -379,7 +390,7 @@ the web **APRS-IS** tab:
 Alerts sound for new messages, acks, failed sends and beacons, and once at boot. **Settings → Sound** steps
 through the new-message tone styles **Default**, **Chirpy** and **Bass**, playing each, and **Off**, which
 silences every alert. On the T-Deck Plus, Wio Tracker L2, T-LoRa Pager and Tanmatsu (speakers), **Settings → Volume** steps from 0 to
-100% in tens; 50% is the normal level. The M9's buzzer has no volume control, and the Mesh Deck, CrowPanels and T-Deck Pro have no sound.
+100% in tens; 50% is the normal level. The M9's buzzer and the Mesh Deck's (with a LoRa Pager fitted) have no volume control; the Mesh Deck with a LoRa Junior, the CrowPanels and the T-Deck Pro have no sound.
 Both are also on the web **Device** tab.
 
 ## Message light
@@ -474,7 +485,7 @@ sent is appended to `/platy/logs/YYYY-MM-DD.log` (UTC dates; `nodate.log` until 
 Both switches are also under **Settings → System** on the device. Logs can be downloaded or deleted on the Device
 tab.
 
-The Mesh Deck has no SD card slot, and the CrowPanel 5.0 gives the card's pins to the radio, so neither keeps a
+The Mesh Deck has an SD card slot only with a LoRa Pager fitted, and the CrowPanel 5.0 gives the card's pins to the radio, so neither of those keeps a
 packet log, map tiles or SD backups. On the CrowPanel 3.5 the
 card is read over a slower software SPI link; it still does all of the above.
 
@@ -486,10 +497,10 @@ Open `http://platy-aprs.local`, the device's IP address, or `http://192.168.4.1`
 |---|---|
 | **Station** | Callsign, SSID, symbol, comment, path, quick messages |
 | **Beacon** | Position source, fixed position, interval, SmartBeaconing, GPS power |
-| **Radio** | RF link (Bluetooth TNC, LoRa or KISS TNC, as the board has them), TNC scan and pairing, UUIDs, LoRa settings, KISS TNC host/port or device/baud |
+| **Radio** | RF link (Bluetooth TNC, LoRa or KISS TNC, as the board has them), TNC scan and pairing, UUIDs, LoRa settings (with the LoRa module and High power on a Mesh Deck with a Pager), KISS TNC host/port or device/baud |
 | **APRS-IS** | Connection, server, passcode, filter, iGate and digipeater |
 | **Wi-Fi** | Network, password, hostname |
-| **Device** | Units, alert sound and volume, message light (Mesh Deck) or keyboard blink (T-Deck Plus, T-LoRa Pager, T-Deck Pro) and its timeout, brightness (not on the T-Deck Pro), screen timeout and screensaver, theme (dark/light; not on the T-Deck Pro), accent color (presets or a custom hex code with light or dark button text; not on the T-Deck Pro), orientation (and auto-rotation on the Tab5), Monitor age refresh, timezone, admin password, firmware update, backups, packet logs, reboot, factory reset |
+| **Device** | Units, alert sound and volume, vibrate (Mesh Deck with a LoRa Pager), message light (Mesh Deck) or keyboard blink (T-Deck Plus, T-LoRa Pager, T-Deck Pro) and its timeout, brightness (not on the T-Deck Pro), screen timeout and screensaver, theme (dark/light; not on the T-Deck Pro), accent color (presets or a custom hex code with light or dark button text; not on the T-Deck Pro), orientation (and auto-rotation on the Tab5), Monitor age refresh, timezone, admin password, firmware update, backups, packet logs, reboot, factory reset |
 | **Monitor** | Live packet feed |
 | **Stations** | Heard stations, favorites |
 | **Messages** | Conversations; send messages |

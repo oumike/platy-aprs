@@ -2,6 +2,10 @@
 #include "hal/audio.h"
 #include "hal/board_pins.h"
 #include "notify_led.h"
+#if defined(DEVICE_MESH_DECK)
+#include "hal/mesh_deck_io.h"
+#include "hal/mesh_deck_pager.h"
+#endif
 
 namespace {
 #define SEQ(name, ...) const Tone name[] = {__VA_ARGS__}
@@ -48,9 +52,51 @@ void playMessage(AlertSound style) {
         default: play(kMsgDefault); break;
     }
 }
+// Vibration: on/off steps from alertsLoop(), so nothing blocks.
+constexpr uint16_t kBuzzMs[] = {120, 80, 120};   // on, off, on
+constexpr uint8_t kBuzzSteps = sizeof(kBuzzMs) / sizeof(kBuzzMs[0]);
+uint8_t s_buzzStep = kBuzzSteps;
+uint32_t s_buzzStepEndMs = 0;
+
+void setMotor(bool on) {
+#if defined(DEVICE_MESH_DECK)
+    meshDeckSetMotor(on);
+#else
+    (void)on;
+#endif
+}
+
+void vibrateStart() {
+    if (!alertVibratePresent()) return;
+    s_buzzStep = 0;
+    s_buzzStepEndMs = millis() + kBuzzMs[0];
+    setMotor(true);
+}
+
+void vibrateLoop() {
+    if (s_buzzStep >= kBuzzSteps || (int32_t)(millis() - s_buzzStepEndMs) < 0) return;
+    if (++s_buzzStep >= kBuzzSteps) {
+        setMotor(false);
+        return;
+    }
+    setMotor((s_buzzStep & 1) == 0);
+    s_buzzStepEndMs = millis() + kBuzzMs[s_buzzStep];
+}
 }  // namespace
 
+bool alertVibratePresent() {
+#if defined(DEVICE_MESH_DECK)
+    return meshDeckPagerPresent();
+#else
+    return false;
+#endif
+}
+
+void alertVibratePreview() { vibrateStart(); }
+
 void alertPlay(Alert a) {
+    // Vibration has its own setting, so it runs even with the sound Off.
+    if (a == Alert::Message && g_config.vibrate) vibrateStart();
     if (!audioPresent() || g_config.alertSound == AlertSound::Off) return;
     switch (a) {
         case Alert::Message: playMessage(g_config.alertSound); break;
@@ -76,5 +122,6 @@ const char *alertSoundLabel(AlertSound s) {
 
 void alertsLoop() {
     audioLoop();
+    vibrateLoop();
     notifyLedLoop();
 }

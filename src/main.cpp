@@ -7,6 +7,10 @@
 #include "hal/keyboard.h"
 #include "hal/gps.h"
 #include "hal/sd_card.h"
+#include "hal/mesh_deck_pager.h"
+#if defined(DEVICE_MESH_DECK)
+#include "hal/mesh_deck_io.h"
+#endif
 #include "services/alerts.h"
 #include "services/beacon.h"
 #include "services/messages.h"
@@ -39,6 +43,10 @@ void setup() {
     screenBegin();
     uiShowSplash();
     keyboardBegin();
+    meshDeckPagerProbe();   // the Pager's SD slot, buzzer and motor depend on it
+#if defined(DEVICE_MESH_DECK)
+    meshDeckSetMotor(false);   // the expander keeps its outputs across a CPU reset
+#endif
     sdBegin();
     routerBegin();
     messagesBegin();

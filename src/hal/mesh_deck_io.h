@@ -15,3 +15,5 @@ bool meshDeckKeyboardPresent();
 int meshDeckKeyboardScan(uint8_t *out, int max);
 // The RGB status LED on the front and the one on each keyboard half, together.
 void meshDeckSetLed(bool r, bool g, bool b);
+// The LoRa Pager's vibration motor (expander 0x59 P14). Does nothing without a Pager.
+void meshDeckSetMotor(bool on);

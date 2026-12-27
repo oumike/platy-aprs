@@ -194,6 +194,8 @@ void configToJson(const AppConfig &c, JsonObject o) {
     lr["bwKhz"] = c.loraBwKhz;
     lr["cr"] = c.loraCr;
     lr["powerDbm"] = c.loraPowerDbm;
+    lr["pager1w"] = c.pager1w;
+    lr["highPower"] = c.pagerHighPower;
 
     JsonObject t = o["tnc"].to<JsonObject>();
     t["name"] = c.tncName;
@@ -235,6 +237,7 @@ void configToJson(const AppConfig &c, JsonObject o) {
     d["ledColor"] = ledColorKey(c.ledColor);
     d["ledTimeoutSecs"] = c.ledTimeoutSecs;
     d["kbBlink"] = c.kbBlink;
+    d["vibrate"] = c.vibrate;
     d["spellCheck"] = c.spellCheck;
     d["otaAutoInstall"] = c.otaAutoInstall;
     d["timezone"] = c.timezone;
@@ -358,6 +361,8 @@ String configFromJson(AppConfig &c, JsonObjectConst o) {
         takeNum(lr, "bwKhz", c.loraBwKhz);
         takeNum(lr, "cr", c.loraCr);
         takeNum(lr, "powerDbm", c.loraPowerDbm);
+        take(lr, "pager1w", c.pager1w);
+        take(lr, "highPower", c.pagerHighPower);
     }
 
     JsonObjectConst t = o["tnc"];
@@ -444,6 +449,7 @@ String configFromJson(AppConfig &c, JsonObjectConst o) {
                 if (!strcmp(s, ledColorKey((LedColor)i))) c.ledColor = (LedColor)i;
         }
         if (d["kbBlink"].is<bool>()) c.kbBlink = d["kbBlink"].as<bool>();
+        take(d, "vibrate", c.vibrate);
         take(d, "spellCheck", c.spellCheck);
         if (d["ledTimeoutSecs"].is<long>()) {
             // Only the offered choices; anything else keeps the current one.

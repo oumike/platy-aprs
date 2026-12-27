@@ -33,6 +33,9 @@ bool sdMakeDirs(const char *) { return false; }
 #include <SPI.h>
 #define CARD SD
 #endif
+#if defined(DEVICE_MESH_DECK)
+#include "mesh_deck_pager.h"
+#endif
 
 namespace {
 
@@ -184,9 +187,22 @@ void lost() {
     s_retryAtMs = millis() + kBackoffMs[0];
 }
 
+// The Mesh Deck has a slot only when a LoRa Pager module is fitted.
+bool slot() {
+#if defined(DEVICE_MESH_DECK)
+    return meshDeckPagerPresent();
+#else
+    return true;
+#endif
+}
+
 }  // namespace
 
 bool sdBegin() {
+    if (!slot()) {
+        Serial.println("[sd] board has no card slot");
+        return false;
+    }
 #if !SD_USE_MMC && !SD_USE_SOFT_SPI
     SPI.begin(PIN_SPI_SCK, PIN_SPI_MISO, PIN_SPI_MOSI);
 #endif
@@ -194,6 +210,7 @@ bool sdBegin() {
 }
 
 void sdLoop() {
+    if (!slot()) return;
     if (s_mounted) {
         if (millis() - s_checkedMs < kCheckEveryMs) return;
         s_checkedMs = millis();
@@ -205,11 +222,12 @@ void sdLoop() {
     attempt();
 }
 
-bool sdHasSlot() { return true; }
+bool sdHasSlot() { return slot(); }
 bool sdMounted() { return s_mounted; }
 uint32_t sdMountCount() { return s_mountCount; }
 
 bool sdRemount() {
+    if (!slot()) return false;
     if (s_mounted) {
         s_checkedMs = millis();
         if (cardPresent()) return true;
@@ -223,6 +241,7 @@ uint64_t sdTotalBytes() { return s_mounted ? cardTotal() : 0; }
 uint64_t sdUsedBytes() { return s_mounted ? cardUsed() : 0; }
 
 String sdStatusText() {
+    if (!slot()) return "no slot";
     if (s_mounted) {
         const uint64_t total = cardTotal(), used = cardUsed();
         char buf[40];

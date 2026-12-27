@@ -22,8 +22,17 @@
 #if HAS_ES8156
 #include "tanmatsu_coproc.h"
 #endif
+#if defined(DEVICE_MESH_DECK)
+#include "mesh_deck_pager.h"
+#endif
 
-bool audioPresent() { return HAS_BUZZER || HAS_I2S_AUDIO; }
+bool audioPresent() {
+#if defined(DEVICE_MESH_DECK)
+    return meshDeckPagerPresent();   // the piezo is on the LoRa Pager module
+#else
+    return HAS_BUZZER || HAS_I2S_AUDIO;
+#endif
+}
 bool audioHasVolume() { return HAS_I2S_AUDIO; }
 
 #if HAS_BUZZER
@@ -39,6 +48,7 @@ bool s_playing = false;
 void audioBegin() {}
 
 void audioPlay(const Tone *seq, size_t n, uint8_t) {
+    if (!audioPresent()) return;
     s_len = n < kMaxTones ? n : kMaxTones;
     memcpy(s_seq, seq, s_len * sizeof(Tone));
     s_pos = 0;

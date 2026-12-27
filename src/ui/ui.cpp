@@ -26,6 +26,8 @@
 #include "transport/kiss_host.h"
 #endif
 #include "util/geo.h"
+#include "util/lora_power.h"
+#include "hal/mesh_deck_pager.h"
 #include "util/spell.h"
 #include "ui/map_view.h"
 #include "aprs/gating.h"
@@ -3034,8 +3036,16 @@ bool loraIsStandard() {
 String loraBwText(float bw) { return String(bw, bw == 62.5f ? 1 : 0); }
 
 struct {
-    lv_obj_t *info, *std;
+    lv_obj_t *info, *std, *power, *module, *highPower;
 } s_lora;
+
+// A Pager 1W (Mesh Deck) has an on/off High power switch instead of the slider.
+bool loraIsPager1w() { return meshDeckPagerPresent() && g_config.pager1w; }
+
+int8_t loraOutDbm() {
+    const bool w = loraIsPager1w();
+    return loraOutputDbm(loraChipDbm(g_config.loraPowerDbm, w, g_config.pagerHighPower), w);
+}
 
 void refreshLora() {
     if (!s_lora.info) return;
@@ -3050,7 +3060,8 @@ void refreshLora() {
         t = "Off. Turn it on in Settings > Connections.";
     }
     t += "\n" + String(g_config.loraFreqMhz, 3) + " MHz  SF" + String(g_config.loraSf) + "  BW" +
-         loraBwText(g_config.loraBwKhz) + "  CR4/" + String(g_config.loraCr);
+         loraBwText(g_config.loraBwKhz) + "  CR4/" + String(g_config.loraCr) + "  TX " + String(loraOutDbm()) +
+         " dBm";
     if (strcmp(lv_label_get_text(s_lora.info), t.c_str())) lv_label_set_text(s_lora.info, t.c_str());
     // Offered once the settings differ from the standard (e.g. after Frequency & modulation).
     const bool std = loraIsStandard();
@@ -3065,6 +3076,19 @@ const char *loraPowerLabel() {
 }
 
 void openLoraPowerSlider(lv_obj_t *item);   // after the slider code
+
+const char *loraModuleLabel() { return g_config.pager1w ? "LoRa module: Pager 1W" : "LoRa module: Pager"; }
+
+const char *loraHighPowerLabel() {
+    return g_config.pagerHighPower ? "High power: On (30 dBm)" : "High power: Off (22 dBm)";
+}
+
+// Slider or High power switch, whichever the fitted module uses.
+void loraPowerRows() {
+    const bool w = loraIsPager1w();
+    lv_obj_set_hidden(s_lora.power, w);
+    if (s_lora.highPower) lv_obj_set_hidden(s_lora.highPower, !w);
+}
 
 // Frequency and modulation. The choices are kept here until Save.
 struct {
@@ -3144,10 +3168,30 @@ void openLora() {
     lv_obj_t *list = makeList(scr);
     lv_obj_set_height(list, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(list, 0);
-    lv_obj_t *pw = addItem(list, grp, LV_SYMBOL_UPLOAD, "", [](lv_event_t *e) {
+    if (meshDeckPagerPresent()) {
+        s_lora.module = addItem(list, grp, LV_SYMBOL_SETTINGS, loraModuleLabel(), [](lv_event_t *) {
+            g_config.pager1w = !g_config.pager1w;
+            configSave();
+            g_lora.reconfigure();
+            lv_label_set_text(lv_obj_get_child(s_lora.module, 1), loraModuleLabel());
+            loraPowerRows();
+            refreshLora();
+        });
+    }
+    s_lora.power = addItem(list, grp, LV_SYMBOL_UPLOAD, "", [](lv_event_t *e) {
         openLoraPowerSlider((lv_obj_t *)lv_event_get_target(e));
     });
-    lv_label_set_text(lv_obj_get_child(pw, 1), loraPowerLabel());
+    lv_label_set_text(lv_obj_get_child(s_lora.power, 1), loraPowerLabel());
+    if (meshDeckPagerPresent()) {
+        s_lora.highPower = addItem(list, grp, LV_SYMBOL_UPLOAD, loraHighPowerLabel(), [](lv_event_t *) {
+            g_config.pagerHighPower = !g_config.pagerHighPower;
+            configSave();
+            g_lora.reconfigure();
+            lv_label_set_text(lv_obj_get_child(s_lora.highPower, 1), loraHighPowerLabel());
+            refreshLora();
+        });
+    }
+    loraPowerRows();
     addItem(list, grp, LV_SYMBOL_SETTINGS, EL("Frequency & modulation", "Frequency"), [](lv_event_t *) {
         openLoraRadio();
     });
@@ -4397,6 +4441,17 @@ void openSettings() {
             });
             setVolumeLabel(vol);
         }
+    }
+    if (alertVibratePresent()) {
+        // Turning it on buzzes once to show it works.
+        lv_obj_t *vib = addItem(list, grp, LV_SYMBOL_BELL, "", [](lv_event_t *e) {
+            g_config.vibrate = !g_config.vibrate;
+            configSave();
+            if (g_config.vibrate) alertVibratePreview();
+            lv_label_set_text(lv_obj_get_child((lv_obj_t *)lv_event_get_target(e), 1),
+                              g_config.vibrate ? "Vibrate: On" : "Vibrate: Off");
+        });
+        lv_label_set_text(lv_obj_get_child(vib, 1), g_config.vibrate ? "Vibrate: On" : "Vibrate: Off");
     }
     if (notifyLedPresent()) {
         // Each press moves to the next colour and blinks it once.
