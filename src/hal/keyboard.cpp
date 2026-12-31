@@ -7,6 +7,7 @@
 #include <lvgl.h>
 #if defined(DEVICE_M9)
 #include <soc/usb_serial_jtag_reg.h>
+#include "util/m9_key_guard.h"
 #elif defined(DEVICE_WIO_TRACKER_L2)
 #include "wio_l2_io.h"
 #elif defined(DEVICE_MESH_DECK)
@@ -67,6 +68,41 @@ void probe() {
         return;
     }
     s_kbAddr = KB_I2C_ADDR;
+}
+
+// The controller holds one pending key, and the guard tells a repeat from a
+// letter typed twice by the gap between reads, so the reads have to be on
+// time: loop() stalls for 100 ms+ in Wi-Fi, BLE and LVGL. A task owns Wire1
+// (the keyboard's own bus) and queues accepted keys for hwPoll().
+constexpr uint32_t kM9PollMs = 15;
+QueueHandle_t s_m9Queue = nullptr;
+
+void m9PollTask(void *) {
+    M9KeyGuard guard;
+    uint32_t nextProbeMs = 0;
+    TickType_t wake = xTaskGetTickCount();
+    for (;;) {
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(kM9PollMs));
+        const uint32_t now = millis();
+        if (!s_present) {
+            if ((int32_t)(now - nextProbeMs) < 0) continue;
+            nextProbeMs = now + 1000;
+            probe();
+            if (!s_present) continue;
+        }
+        // One read per poll: reading again straight away can return the same
+        // key before the controller has cleared its slot.
+        uint8_t k = 0;
+        if (!readReg(s_keyReg, k)) continue;
+        if (k == 0x00 || k == 0xFF) continue;
+        if (!m9KeyGuardAccept(guard, k, now)) {
+#ifdef PLATY_SERIAL_KEYS
+            Serial.printf("[kb] key 0x%02X (repeat dropped)\n", k);
+#endif
+            continue;
+        }
+        xQueueSend(s_m9Queue, &k, 0);
+    }
 }
 #elif defined(DEVICE_TDECK)
 // The controller swallows Alt and sends the plain letter, so Alt chords need a
@@ -640,6 +676,8 @@ void hwBegin() {
     probe();
     if (!s_present) Serial.println("[kb] controller not answering yet; will retry");
     pinMode(PIN_BOOT_BTN, INPUT_PULLUP);
+    s_m9Queue = xQueueCreate(16, sizeof(uint8_t));
+    xTaskCreatePinnedToCore(m9PollTask, "m9kb", 3072, nullptr, 2, nullptr, ARDUINO_RUNNING_CORE);
 #elif defined(DEVICE_TDECK)
     Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, I2C_FREQ);
     probe();
@@ -714,17 +752,8 @@ void tdeckProDrain() {
 void hwPoll(uint32_t now) {
 #if defined(DEVICE_M9)
     screenServiceWakeButton(s_bootBtn, digitalRead(PIN_BOOT_BTN) == LOW, now, "BOOT button");
-    if (!s_present) {
-        if ((int32_t)(now - s_nextProbeMs) < 0) return;
-        s_nextProbeMs = now + 1000;
-        probe();
-        if (!s_present) return;
-    }
-    // The controller latches a single key; drain a few in case of bursts.
-    for (int i = 0; i < 3; i++) {
-        uint8_t k = 0;
-        if (!readReg(s_keyReg, k)) return;
-        if (k == 0x00 || k == 0xFF) return;
+    uint8_t k = 0;
+    while (xQueueReceive(s_m9Queue, &k, 0) == pdTRUE) {
 #ifdef PLATY_SERIAL_KEYS
         Serial.printf("[kb] key 0x%02X\n", k);
 #endif
