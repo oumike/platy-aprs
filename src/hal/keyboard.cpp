@@ -41,25 +41,32 @@ uint32_t s_pendingKey = 0;
 bool s_pressedReported = false;
 
 #if defined(DEVICE_M9)
+uint8_t s_kbAddr = KB_I2C_ADDR;
 uint8_t s_keyReg = KB_REG_KEY;
 
 bool readReg(uint8_t reg, uint8_t &value) {
-    Wire1.beginTransmission((uint8_t)KB_I2C_ADDR);
+    Wire1.beginTransmission(s_kbAddr);
     Wire1.write(reg);
     if (Wire1.endTransmission() != 0) return false;
-    if (Wire1.requestFrom((uint8_t)KB_I2C_ADDR, (uint8_t)1) != 1) return false;
+    if (Wire1.requestFrom(s_kbAddr, (uint8_t)1) != 1) return false;
     value = Wire1.read();
     return true;
 }
 
 void probe() {
-    uint8_t hw = 0xFF, fw = 0xFF;
-    const bool hwOk = readReg(KB_REG_HW_VER, hw);
-    const bool fwOk = readReg(KB_REG_FW_VER, fw);
-    if (!hwOk) return;
-    s_present = true;
-    s_keyReg = (fwOk && hw == 0x03 && fw == 0x10) ? KB_REG_KEY_EARLY : KB_REG_KEY;
-    Serial.printf("[kb] controller hw=0x%02X fw=0x%02X keyreg=0x%02X\n", hw, fw, s_keyReg);
+    for (const uint8_t addr : {(uint8_t)KB_I2C_ADDR, (uint8_t)KB_I2C_ADDR_V11}) {
+        s_kbAddr = addr;
+        uint8_t hw = 0xFF, fw = 0xFF;
+        const bool hwOk = readReg(KB_REG_HW_VER, hw);
+        const bool fwOk = readReg(KB_REG_FW_VER, fw);
+        if (!hwOk) continue;
+        s_present = true;
+        s_keyReg = (fwOk && hw == 0x03 && fw == 0x10) ? KB_REG_KEY_EARLY : KB_REG_KEY;
+        Serial.printf("[kb] controller addr=0x%02X hw=0x%02X fw=0x%02X keyreg=0x%02X\n", addr, hw, fw,
+                      s_keyReg);
+        return;
+    }
+    s_kbAddr = KB_I2C_ADDR;
 }
 #elif defined(DEVICE_TDECK)
 // The controller swallows Alt and sends the plain letter, so Alt chords need a

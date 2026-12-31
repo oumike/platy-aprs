@@ -38,7 +38,8 @@
 // Keyboard controller on its own bus (GPIO20/21 are the USB pads; released at init).
 #define PIN_KB_SDA         20
 #define PIN_KB_SCL         21
-#define KB_I2C_ADDR        0x6C
+#define KB_I2C_ADDR        0x6C   // V1.0 boards
+#define KB_I2C_ADDR_V11    0x6D   // V1.1 boards (Meshtastic's ELECROW-ThinkNode-M9 variant)
 #define KB_REG_HW_VER      0x00
 #define KB_REG_KEY_EARLY   0x01   // early ESP32-S2 controller (hw 0x03 / fw 0x10)
 #define KB_REG_KEY         0x05   // production STC8H controller
